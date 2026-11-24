@@ -49,12 +49,20 @@ socket.write(JSON.stringify({ t: "hello", ...input, args: process.argv.slice(2) 
 socket.on("data", (chunk) => String(chunk).includes("replaced") && process.exit(0));
 `;
 
-function setup(t) {
+// Exits right after hello, as a Ryugi watcher does when another live watcher holds its session.
+const QUITTING_WATCHER = `
+const net = require("node:net");
+const input = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+const socket = net.connect(process.env.RYUGI_HUB_SOCKET);
+socket.end(JSON.stringify({ t: "hello", ...input }) + "\\n", () => process.exit(0));
+`;
+
+function setup(t, script = FAKE_WATCHER) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rt3-"));
   const home = path.join(dir, "server");
   fs.mkdirSync(home);
   const watcher = path.join(dir, "ryugi-hook");
-  fs.writeFileSync(watcher, `#!${process.execPath}\n${FAKE_WATCHER}`, { mode: 0o755 });
+  fs.writeFileSync(watcher, `#!${process.execPath}\n${script}`, { mode: 0o755 });
   const config = path.join(dir, "config.json");
   const host = (command) => fs.writeFileSync(config, JSON.stringify({ hosts: { t3: { env: "T3CODE_THREAD_ID", command: [command] } } }));
   host("/bin/true");
@@ -112,6 +120,20 @@ test("takes the session back after a Ryugi watcher replaces it", async (t) => {
   ryugiWatcher.write(JSON.stringify({ t: "hello", host: "t3", session: "thread-1" }) + "\n");
   await replaced;
   assert.deepEqual(hub.hellos, [T3, T3, T3]);
+});
+
+test("stops logging a watcher that keeps exiting at once after backoff reaches its cap", async (t) => {
+  const { env, hub, subscribe } = setup(t, QUITTING_WATCHER);
+  subscribe([T3]);
+  const lines = [];
+  const sixth = new Promise((resolve) => hub.on("hello", () => hub.hellos.length === 6 && resolve()));
+  const server = serve({ env, log: (...parts) => lines.push(parts.join(" ")), respawnMs: 1, maxRespawnMs: 4 });
+  t.after(() => server.close());
+  await sixth;
+  assert.deepEqual(
+    lines.filter((line) => line.includes("exited")).map((line) => line.split("restarting in ")[1]),
+    ["2ms", "4ms (quiet until it stays up)"],
+  );
 });
 
 test("restarts the watcher when the host config changes", async (t) => {

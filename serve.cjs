@@ -21,7 +21,7 @@ const readJson = (file) => {
     return null;
   }
 };
-const log = (...parts) => process.stderr.write(`${new Date().toISOString()} ${parts.join(" ")}\n`);
+const defaultLog = (...parts) => process.stderr.write(`${new Date().toISOString()} ${parts.join(" ")}\n`);
 
 const newer = (a, b) => {
   const [x, y] = [a, b].map((version) => version.split(".").map(Number));
@@ -49,7 +49,7 @@ function hook(env) {
   return { bin, env: { ...env, PATH, RYUGI_PLUGIN_ROOT: best.root } };
 }
 
-function serve({ env = process.env } = {}) {
+function serve({ env = process.env, log = defaultLog, respawnMs = RESPAWN_MS, maxRespawnMs = MAX_RESPAWN_MS } = {}) {
   const home = env.HOME || os.homedir();
   const serverHome = env.RYUGI_SERVER_HOME || path.join(home, ".ryugi/server");
   const subscriptionsFile = path.join(serverHome, "agent-subscriptions.json");
@@ -58,7 +58,7 @@ function serve({ env = process.env } = {}) {
   let closed = false;
 
   function restart(key, watcher, settled) {
-    watcher.delay = settled ? RESPAWN_MS : Math.min(watcher.delay * 2, MAX_RESPAWN_MS);
+    watcher.delay = settled ? respawnMs : Math.min(watcher.delay * 2, maxRespawnMs);
     watcher.timer = setTimeout(() => start(key, watcher), watcher.delay);
   }
 
@@ -80,8 +80,11 @@ function serve({ env = process.env } = {}) {
     child.once("close", (code, signal) => {
       watcher.child = null;
       if (closed || watchers.get(key) !== watcher) return;
+      const capped = watcher.delay === maxRespawnMs;
       restart(key, watcher, Date.now() - startedAt >= SETTLED_MS);
-      log("watcher", key, "exited", signal || code, "restarting in", `${watcher.delay}ms`);
+      if (watcher.delay !== maxRespawnMs) return log("watcher", key, "exited", signal || code, "restarting in", `${watcher.delay}ms`);
+      // At the cap this is usually a session another live watcher holds; one line is enough.
+      if (!capped) log("watcher", key, "exited", signal || code, "restarting in", `${watcher.delay}ms (quiet until it stays up)`);
     });
   }
 
@@ -104,7 +107,7 @@ function serve({ env = process.env } = {}) {
     for (const [key, watcher] of watchers) if (wanted.get(key)?.config !== watcher.config) stop(key);
     for (const [key, { project, config }] of wanted) {
       if (watchers.has(key)) continue;
-      const watcher = { project, config, child: null, timer: null, delay: RESPAWN_MS };
+      const watcher = { project, config, child: null, timer: null, delay: respawnMs };
       watchers.set(key, watcher);
       start(key, watcher);
     }
@@ -136,7 +139,7 @@ module.exports = { serve };
 
 if (require.main === module) {
   const server = serve();
-  log("serving");
+  defaultLog("serving");
   for (const signal of ["SIGINT", "SIGTERM"])
     process.on(signal, () => {
       server.close();
