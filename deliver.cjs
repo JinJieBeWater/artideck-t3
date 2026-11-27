@@ -1,5 +1,5 @@
-// Ryugi custom-host delivery command (Ryugi 1.102.8+): reads one event on stdin and sends its wake message
-// to the T3 thread named by `session`. Exit 0 = delivered, 10 = thread gone (Ryugi unsubscribes), else retry.
+// Artideck custom-host delivery command (Artideck 1.102.8+): reads one event on stdin and sends its wake message
+// to the T3 thread named by `session`. Exit 0 = delivered, 10 = thread gone (Artideck unsubscribes), else retry.
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -22,7 +22,7 @@ const call = (op, args, input) =>
 const failure = (e) => String(e.stderr || e.message);
 
 const { session, wakeMessage } = JSON.parse(fs.readFileSync(0, "utf8"));
-// Thread state, or null when T3 no longer has the thread; any other failure is left to Ryugi's retry.
+// Thread state, or null when T3 no longer has the thread; any other failure is left to Artideck's retry.
 function thread(messages) {
   try {
     return call("show", ["--messages", String(messages), session]);

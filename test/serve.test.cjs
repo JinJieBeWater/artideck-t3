@@ -9,7 +9,7 @@ const { serve } = require("../serve.cjs");
 
 const T3 = "t3:thread-1";
 
-// A stand-in for the Ryugi hub: answers hello, records every message, and replaces older connections as the real one does.
+// A stand-in for the Artideck hub: answers hello, records every message, and replaces older connections as the real one does.
 function fakeHub(socketPath) {
   const hub = new EventEmitter();
   hub.live = new Map();
@@ -49,7 +49,7 @@ socket.write(JSON.stringify({ t: "hello", ...input, args: process.argv.slice(2) 
 socket.on("data", (chunk) => String(chunk).includes("replaced") && process.exit(0));
 `;
 
-// Exits right after hello, as a Ryugi watcher does when another live watcher holds its session.
+// Exits right after hello, as a Artideck watcher does when another live watcher holds its session.
 const QUITTING_WATCHER = `
 const net = require("node:net");
 const input = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
@@ -66,9 +66,9 @@ function setup(t, script = FAKE_WATCHER) {
   const config = path.join(dir, "config.json");
   const host = (command) => fs.writeFileSync(config, JSON.stringify({ hosts: { t3: { env: "T3CODE_THREAD_ID", command: [command] } } }));
   host("/bin/true");
-  const subscribe = (keys) =>
+  const subscribe = (keys, at = home) =>
     fs.writeFileSync(
-      path.join(home, "agent-subscriptions.json"),
+      path.join(at, "agent-subscriptions.json"),
       JSON.stringify(Object.fromEntries(keys.map((key) => [key, { items: [{ project: dir, artifact: "document/plan" }], lastSeen: 0 }]))),
     );
   const socketPath = path.join(dir, "hub.sock");
@@ -83,7 +83,7 @@ function setup(t, script = FAKE_WATCHER) {
 
 const helloFrom = (hub, key) => new Promise((resolve) => hub.on("hello", (k, message) => k === key && resolve(message)));
 
-test("runs Ryugi's cmd watcher for each custom-host subscription", async (t) => {
+test("runs Artideck's cmd watcher for each custom-host subscription", async (t) => {
   const { dir, env, hub, subscribe } = setup(t);
   subscribe([T3, "claude:other-session"]);
   const hello = helloFrom(hub, T3);
@@ -107,7 +107,7 @@ test("stops the watcher when the subscription goes away", async (t) => {
   assert.deepEqual(await gone, [T3]);
 });
 
-test("takes the session back after a Ryugi watcher replaces it", async (t) => {
+test("takes the session back after a Artideck watcher replaces it", async (t) => {
   const { env, hub, subscribe } = setup(t);
   subscribe([T3]);
   const first = helloFrom(hub, T3);
@@ -148,4 +148,23 @@ test("restarts the watcher when the host config changes", async (t) => {
   host("/bin/echo");
   subscribe([T3]);
   await Promise.all([gone, second]);
+});
+
+test("finds subscriptions and the watcher in Artideck's ~/.artideck store", async (t) => {
+  const { dir, env, hub, subscribe } = setup(t);
+  const home = path.join(dir, "home");
+  const store = path.join(home, ".artideck");
+  fs.mkdirSync(path.join(store, "hook/1.2.3"), { recursive: true });
+  fs.renameSync(env.RYUGI_SERVER_HOME, path.join(store, "server"));
+  fs.renameSync(env.RYUGI_HOOK_BIN, path.join(store, "hook/1.2.3/ryugi-hook"));
+  const plugin = path.join(dir, "install/plugins/codex/plugin");
+  fs.mkdirSync(path.join(plugin, "skills/artifacts/app"), { recursive: true });
+  fs.writeFileSync(path.join(plugin, "package.json"), JSON.stringify({ version: "1.2.3" }));
+  fs.writeFileSync(path.join(plugin, "skills/artifacts/app/ryugi.cjs"), "");
+  const { RYUGI_SERVER_HOME, RYUGI_HOOK_BIN, ...rest } = env;
+  const hello = helloFrom(hub, T3);
+  const server = serve({ env: { ...rest, HOME: home, RYUGI_INSTALL_ROOT: path.join(dir, "install") } });
+  t.after(() => server.close());
+  subscribe([T3], path.join(store, "server"));
+  await hello;
 });

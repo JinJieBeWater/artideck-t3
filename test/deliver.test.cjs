@@ -7,7 +7,7 @@ const test = require("node:test");
 
 const deliver = path.join(__dirname, "..", "ryugi-t3");
 const THREAD = "thread-1";
-const MESSAGE = "Ryugi choices artboard/layout round r1 submitted (1 group). Draw the next round.";
+const MESSAGE = "Artideck choices artboard/layout round r1 submitted (1 group). Draw the next round.";
 
 // A stand-in for the T3 CLI: threads and the send outcome come from state.json, every call lands in calls.jsonl.
 const FAKE_T3 = `
@@ -81,7 +81,7 @@ test("a send whose receipt was lost counts as delivered once the message is in t
   assert.equal(r.sends.length, 1);
 });
 
-test("a failed send exits non-zero so Ryugi retries it", (t) => {
+test("a failed send exits non-zero so Artideck retries it", (t) => {
   const r = run(t, { threads: { [THREAD]: {} }, send: "fail" });
   assert.notEqual(r.status, 0);
   assert.notEqual(r.status, 10);

@@ -1,8 +1,8 @@
-# Ryugi × T3 Code
+# Artideck × T3 Code
 
-把 Ryugi 产物上的反馈送回 T3 Code 线程。人在 Ryugi 查看器里留评论、提交一轮选项或回答问题后，运行过 `ryugi start` 的那个 T3 线程会收到一条唤醒消息。
+把 Artideck 产物上的反馈送回 T3 Code 线程。人在 Artideck 查看器里留评论、提交一轮选项或回答问题后，运行过 `adeck start` 的那个 T3 线程会收到一条唤醒消息。
 
-需要 macOS、Node.js 22+、Ryugi 1.105.4+ 和 T3 Code。
+需要 macOS、Node.js 22+、Artideck 1.115.1+（数据目录是 `~/.artideck`）和 T3 Code。
 
 ## 安装
 
@@ -23,17 +23,17 @@
 
 2. 运行 `./launchd.sh`，装上常驻进程。卸载用 `./launchd.sh uninstall`。
 
-配置一分钟内生效，T3 和 provider 都不用重启。T3 给 Claude、Codex、Pi 和 Antigravity 线程都设了 `T3CODE_THREAD_ID`，四种 provider 走同一条路。T3 的终端里没有这个变量，在那里跑 `ryugi start` 仍按原生宿主处理。
+配置一分钟内生效，T3 和 provider 都不用重启。T3 给 Claude、Codex、Pi 和 Antigravity 线程都设了 `T3CODE_THREAD_ID`，四种 provider 走同一条路。T3 的终端里没有这个变量，在那里跑 `adeck start` 仍按原生宿主处理。
 
-`timeoutMs` 要大于 30 秒。`deliver.cjs` 最多调用三次 `t3`，每次最多等 10 秒。Ryugi 默认 15 秒就杀掉命令再投一次，已经送达的反馈会重复出现。
+`timeoutMs` 要大于 30 秒。`deliver.cjs` 最多调用三次 `t3`，每次最多等 10 秒。Artideck 默认 15 秒就杀掉命令再投一次，已经送达的反馈会重复出现。
 
 ## 投递
 
-Ryugi 每有一条反馈就运行一次 [deliver.cjs](deliver.cjs)，stdin 是事件 JSON。
+Artideck 每有一条反馈就运行一次 [deliver.cjs](deliver.cjs)，stdin 是事件 JSON。
 
 - 用 `t3 thread send` 把 `wakeMessage` 发到 `session` 指定的线程。线程忙时，T3 把消息排到下一轮。T3 返回 `started`、`queued`、`steered` 或 `restarted` 时，退出 0。
-- 线程已归档或已删除时，退出 10，Ryugi 随即退订。
-- 发送失败时，先看线程最新一条用户消息。它就是这条反馈，说明发送其实成功了，按送达处理；否则退出 1，由 Ryugi 退避重试。
+- 线程已归档或已删除时，退出 10，Artideck 随即退订。
+- 发送失败时，先看线程最新一条用户消息。它就是这条反馈，说明发送其实成功了，按送达处理；否则退出 1，由 Artideck 退避重试。
 
 T3 CLI 的路径取 `T3CODE_CLI_PATH`，数据目录取 `T3CODE_HOME`，默认是 `~/.t3`。
 
@@ -41,16 +41,18 @@ T3 CLI 的路径取 `T3CODE_CLI_PATH`，数据目录取 `T3CODE_HOME`，默认�
 
 `./launchd.sh` 装的是 launchd 任务 `dev.ryugi-t3.serve`，它运行 [serve.cjs](serve.cjs)。任务开机启动，退出后自动拉起，日志在 `~/Library/Logs/ryugi-t3.log`。
 
-Ryugi 自己的做法是让 `ryugi start` 在 agent 的 shell 里为每个会话拉起一个 watcher，由它持有 hub 连接。在 T3 里这个 watcher 活不长。Claude CLI 退出时，T3 会 `SIGKILL` 它留下的所有进程，watcher 也在其中。重启电脑后 watcher 也没了。没有连接，反馈就一直留在 hub 里。
+Artideck 自己的做法是让 `adeck start` 在 agent 的 shell 里为每个会话拉起一个 watcher，由它持有 hub 连接。在 T3 里这个 watcher 活不长。Claude CLI 退出时，T3 会 `SIGKILL` 它留下的所有进程，watcher 也在其中。重启电脑后 watcher 也没了。没有连接，反馈就一直留在 hub 里。
 
-serve.cjs 为每个自定义宿主的订阅运行一个 Ryugi 自己的 watcher（`ryugi-hook watch cmd`）。这些 watcher 是 serve.cjs 的子进程，不在 T3 的进程树里。连接 hub、投递、重试和退订都由 watcher 完成，hub 没在运行时 watcher 会启动它。
+serve.cjs 为每个自定义宿主的订阅运行一个 Artideck 自己的 watcher（`ryugi-hook watch cmd`）。这些 watcher 是 serve.cjs 的子进程，不在 T3 的进程树里。连接 hub、投递、重试和退订都由 watcher 完成，hub 没在运行时 watcher 会启动它。
 
-serve.cjs 依赖 Ryugi 的内部实现，Ryugi 升级后可能失效。升级后看一眼 `~/Library/Logs/ryugi-t3.log`，watcher 反复重启就是出了问题。重试间隔退到 60 秒后，日志只再记一行，结尾是 `(quiet until it stays up)`，之后 serve 每分钟静默重试。这通常说明这个会话由另一个仍在运行的 watcher 持有，比如线程里 `ryugi start` 拉起的那个。它退出后，serve 下一次重试就会接管。哪天 Ryugi 让自定义宿主的 watcher 活在 agent 进程树之外，这个常驻进程就可以卸掉。
+serve.cjs 依赖 Artideck 的内部实现，Artideck 升级后可能失效。升级后看一眼 `~/Library/Logs/ryugi-t3.log`，watcher 反复重启就是出了问题。重试间隔退到 60 秒后，日志只再记一行，结尾是 `(quiet until it stays up)`，之后 serve 每分钟静默重试。这通常说明这个会话由另一个仍在运行的 watcher 持有，比如线程里 `adeck start` 拉起的那个。它退出后，serve 下一次重试就会接管。哪天 Artideck 让自定义宿主的 watcher 活在 agent 进程树之外，这个常驻进程就可以卸掉。
 
-## 升级 Ryugi 之后
+## 升级 Artideck 之后
 
-从 1.102.9 或更早的版本升级时，`ryugi update` 用旧版代码刷新 Claude Code 插件。旧版代码只运行 `claude plugin install`，已经装好的插件不会升级，T3 里的 Claude 线程就还按旧插件订阅，反馈不会走这里。升级后用 `claude plugin list` 核对版本，旧了就运行 `claude plugin update ryugi@ryugi-dev`。当前版本是 1.105.2 或更新时，升级不会遇到这个问题。
+serve 用的 watcher 取自 `adeck update` 管理的插件（`~/.local/share/ryugi/install/plugins/`），和 Claude Code 插件（`adeck@ryugi-dev`）是两份。升级后用 `adeck doctor` 核对两边的版本。
+
+从 Ryugi 时代的版本升级时（实测 1.108.7），旧更新器装不上新包，要用 `npx artideck install --mode full --harness <原来的 harness>` 重装一次。升级前启动的旧 watcher 还在 `~/.ryugi` 里找 hub，却一直占着会话；结束它们后，serve 一分钟内接管。
 
 ## 开发
 
-运行 `npm test`。测试用假的 T3 CLI、hub 和 watcher，不碰本机的 Ryugi 和 T3。
+运行 `npm test`。测试用假的 T3 CLI、hub 和 watcher，不碰本机的 Artideck 和 T3。

@@ -1,5 +1,5 @@
-// Keeps Ryugi's own watcher running for every custom-host subscription, from one launchd-owned process.
-// Ryugi starts each session's watcher from the agent's shell, and T3 SIGKILLs whatever a Claude CLI
+// Keeps Artideck's own watcher running for every custom-host subscription, from one launchd-owned process.
+// Artideck starts each session's watcher from the agent's shell, and T3 SIGKILLs whatever a Claude CLI
 // leaves behind when it exits, so those watchers die and feedback waits in the hub. Watchers started here
 // sit outside T3's process tree. The hub keeps the newest connection per session and a replaced watcher
 // exits, so a watcher started again here takes the session back.
@@ -29,7 +29,7 @@ const newer = (a, b) => {
   return false;
 };
 
-// Resolves the watcher binary the way Ryugi's hook-bin.sh does: the newest managed plugin names the version.
+// Resolves the watcher binary the way Artideck's hook-bin.sh does: the newest managed plugin names the version.
 function hook(env) {
   if (env.RYUGI_HOOK_BIN) return { bin: env.RYUGI_HOOK_BIN, env };
   const home = env.HOME || os.homedir();
@@ -41,17 +41,17 @@ function hook(env) {
     if (version && fs.existsSync(path.join(root, "skills/artifacts/app/ryugi.cjs")) && (!best || newer(version, best.version)))
       best = { root, version };
   }
-  if (!best) throw Error(`No Ryugi plugin under ${plugins}`);
-  const bin = path.join(home, ".ryugi/hook", best.version, "ryugi-hook");
+  if (!best) throw Error(`No Artideck plugin under ${plugins}`);
+  const bin = path.join(home, ".artideck/hook", best.version, "ryugi-hook");
   fs.accessSync(bin, fs.constants.X_OK);
-  // The watcher finds Ryugi's launcher through RYUGI_PLUGIN_ROOT and runs it with `node` to start the hub.
+  // The watcher finds Artideck's launcher through RYUGI_PLUGIN_ROOT and runs it with `node` to start the hub.
   const PATH = [path.dirname(process.execPath), env.PATH].filter(Boolean).join(":");
   return { bin, env: { ...env, PATH, RYUGI_PLUGIN_ROOT: best.root } };
 }
 
 function serve({ env = process.env, log = defaultLog, respawnMs = RESPAWN_MS, maxRespawnMs = MAX_RESPAWN_MS } = {}) {
   const home = env.HOME || os.homedir();
-  const serverHome = env.RYUGI_SERVER_HOME || path.join(home, ".ryugi/server");
+  const serverHome = env.RYUGI_SERVER_HOME || path.join(home, ".artideck/server");
   const subscriptionsFile = path.join(serverHome, "agent-subscriptions.json");
   const hostsFile = env.RYUGI_HOSTS_CONFIG || path.join(env.XDG_CONFIG_HOME || path.join(home, ".config"), "ryugi/config.json");
   const watchers = new Map();
