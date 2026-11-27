@@ -1,5 +1,5 @@
 {
-  "name": "ryugi-t3",
+  "name": "artideck-t3",
   "private": true,
   "scripts": {
     "test": "node --test 'test/*.test.cjs'"

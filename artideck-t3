@@ -7,5 +7,5 @@ script=deliver.cjs
 for node in "$(command -v node)" /opt/homebrew/bin/node "$HOME/.local/share/mise/shims/node" "$HOME/.vite-plus/bin/node"; do
   [ -x "$node" ] && exec "$node" "${entry%/*}/$script" "$@"
 done
-echo 'ryugi-t3 requires Node.js 22+' >&2
+echo 'artideck-t3 requires Node.js 22+' >&2
 exit 127

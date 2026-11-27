@@ -1,7 +1,7 @@
 #!/bin/sh
-# Installs the launchd agent that keeps `ryugi-t3 serve` running; `launchd.sh uninstall` removes it.
+# Installs the launchd agent that keeps `artideck-t3 serve` running; `launchd.sh uninstall` removes it.
 set -eu
-label=dev.ryugi-t3.serve
+label=dev.artideck-t3.serve
 plist="$HOME/Library/LaunchAgents/$label.plist"
 domain="gui/$(id -u)"
 launchctl bootout "$domain/$label" 2>/dev/null || true
@@ -19,13 +19,13 @@ cat > "$plist" <<PLIST
 <dict>
   <key>Label</key><string>$label</string>
   <key>ProgramArguments</key>
-  <array><string>${entry%/*}/ryugi-t3</string><string>serve</string></array>
+  <array><string>${entry%/*}/artideck-t3</string><string>serve</string></array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>ThrottleInterval</key><integer>10</integer>
   <key>AbandonProcessGroup</key><true/>
-  <key>StandardOutPath</key><string>$HOME/Library/Logs/ryugi-t3.log</string>
-  <key>StandardErrorPath</key><string>$HOME/Library/Logs/ryugi-t3.log</string>
+  <key>StandardOutPath</key><string>$HOME/Library/Logs/artideck-t3.log</string>
+  <key>StandardErrorPath</key><string>$HOME/Library/Logs/artideck-t3.log</string>
 </dict>
 </plist>
 PLIST

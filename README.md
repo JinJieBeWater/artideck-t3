@@ -14,7 +14,7 @@
        "t3": {
          "env": "T3CODE_THREAD_ID",
          "agent": "T3 Code",
-         "command": ["/Users/<you>/my/tools/ryugi-t3/ryugi-t3"],
+         "command": ["/Users/<you>/my/tools/artideck-t3/artideck-t3"],
          "timeoutMs": 45000
        }
      }
@@ -39,13 +39,13 @@ T3 CLI 的路径取 `T3CODE_CLI_PATH`，数据目录取 `T3CODE_HOME`，默认�
 
 ## 常驻进程
 
-`./launchd.sh` 装的是 launchd 任务 `dev.ryugi-t3.serve`，它运行 [serve.cjs](serve.cjs)。任务开机启动，退出后自动拉起，日志在 `~/Library/Logs/ryugi-t3.log`。
+`./launchd.sh` 装的是 launchd 任务 `dev.artideck-t3.serve`，它运行 [serve.cjs](serve.cjs)。任务开机启动，退出后自动拉起，日志在 `~/Library/Logs/artideck-t3.log`。
 
 Artideck 自己的做法是让 `adeck start` 在 agent 的 shell 里为每个会话拉起一个 watcher，由它持有 hub 连接。在 T3 里这个 watcher 活不长。Claude CLI 退出时，T3 会 `SIGKILL` 它留下的所有进程，watcher 也在其中。重启电脑后 watcher 也没了。没有连接，反馈就一直留在 hub 里。
 
 serve.cjs 为每个自定义宿主的订阅运行一个 Artideck 自己的 watcher（`ryugi-hook watch cmd`）。这些 watcher 是 serve.cjs 的子进程，不在 T3 的进程树里。连接 hub、投递、重试和退订都由 watcher 完成，hub 没在运行时 watcher 会启动它。
 
-serve.cjs 依赖 Artideck 的内部实现，Artideck 升级后可能失效。升级后看一眼 `~/Library/Logs/ryugi-t3.log`，watcher 反复重启就是出了问题。重试间隔退到 60 秒后，日志只再记一行，结尾是 `(quiet until it stays up)`，之后 serve 每分钟静默重试。这通常说明这个会话由另一个仍在运行的 watcher 持有，比如线程里 `adeck start` 拉起的那个。它退出后，serve 下一次重试就会接管。哪天 Artideck 让自定义宿主的 watcher 活在 agent 进程树之外，这个常驻进程就可以卸掉。
+serve.cjs 依赖 Artideck 的内部实现，Artideck 升级后可能失效。升级后看一眼 `~/Library/Logs/artideck-t3.log`，watcher 反复重启就是出了问题。重试间隔退到 60 秒后，日志只再记一行，结尾是 `(quiet until it stays up)`，之后 serve 每分钟静默重试。这通常说明这个会话由另一个仍在运行的 watcher 持有，比如线程里 `adeck start` 拉起的那个。它退出后，serve 下一次重试就会接管。哪天 Artideck 让自定义宿主的 watcher 活在 agent 进程树之外，这个常驻进程就可以卸掉。
 
 ## 升级 Artideck 之后
 

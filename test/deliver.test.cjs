@@ -5,7 +5,7 @@ const { spawnSync } = require("node:child_process");
 const assert = require("node:assert/strict");
 const test = require("node:test");
 
-const deliver = path.join(__dirname, "..", "ryugi-t3");
+const deliver = path.join(__dirname, "..", "artideck-t3");
 const THREAD = "thread-1";
 const MESSAGE = "Artideck choices artboard/layout round r1 submitted (1 group). Draw the next round.";
 
@@ -37,7 +37,7 @@ if (args[1] === "show") {
 `;
 
 function run(t, state) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ryugi-t3-deliver-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "artideck-t3-deliver-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const t3 = path.join(dir, "t3");
   fs.writeFileSync(t3, "#!" + process.execPath + "\n" + FAKE_T3, { mode: 0o755 });

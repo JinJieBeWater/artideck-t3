@@ -1,6 +1,6 @@
-# ryugi-t3
+# artideck-t3
 
-ryugi-t3 is the Artideck custom host for T3 Code. It delivers artifact feedback to the T3 thread that subscribed to it. One maintainer runs it on macOS.
+artideck-t3 is the Artideck custom host for T3 Code. It delivers artifact feedback to the T3 thread that subscribed to it. One maintainer runs it on macOS.
 
 ## What we never compromise on
 
@@ -10,7 +10,7 @@ Artideck reads only the exit code. 0 means delivered, 10 means the thread is gon
 
 ### Watchers never fight over a session
 
-The hub keeps only the newest connection for each session, and an Artideck watcher exits once it is replaced. When an agent's watcher replaces serve's, serve starts its own again a second later and the agent's watcher exits. That exit is what keeps the two quiet. If upstream makes a replaced watcher reconnect, they replace each other every second. After an Artideck upgrade, check that a replaced watcher still stops (`Signal::Replaced` in upstream `hook/src/cmd.rs`) and watch `~/Library/Logs/ryugi-t3.log` for a restart loop.
+The hub keeps only the newest connection for each session, and an Artideck watcher exits once it is replaced. When an agent's watcher replaces serve's, serve starts its own again a second later and the agent's watcher exits. That exit is what keeps the two quiet. If upstream makes a replaced watcher reconnect, they replace each other every second. After an Artideck upgrade, check that a replaced watcher still stops (`Signal::Replaced` in upstream `hook/src/cmd.rs`) and watch `~/Library/Logs/artideck-t3.log` for a restart loop.
 
 ## How we work
 
@@ -30,14 +30,14 @@ We need to be on the same page with terminology. When communicating, use this la
 - **hub** means the shared Artideck server process. It detects new feedback and pushes it to the connection that holds each session.
 - **subscription** means an entry in `~/.artideck/server/agent-subscriptions.json`, keyed `host:session`. For T3 the session is the thread id.
 - **Artideck watcher** means a `ryugi-hook watch cmd` process. It holds one session's hub connection and runs the host command for each event. `adeck start` spawns one from the agent's shell; in a Claude thread, T3 kills it when the Claude CLI exits.
-- **serve** means `ryugi-t3 serve`, the launchd-owned process that keeps an Artideck watcher running for every custom-host subscription.
+- **serve** means `artideck-t3 serve`, the launchd-owned process that keeps an Artideck watcher running for every custom-host subscription.
 - **receipt** means the `delivery` field that `t3 thread send` returns. Each of its four values, `started`, `queued`, `steered`, and `restarted`, means the thread accepted the message.
 
 ## Ways to hurt yourself
 
 1. **Killing by pattern.** Never `pkill -f`, `pgrep | kill`, or `kill` a PID you found by matching a name, path, or worktree string. Your own agent process has this worktree's path in its argv, and this machine runs several other dev servers at once. Kill only a PID you captured at spawn, or the owner of your port after confirming its cwd is your worktree.
 2. **Writing Artideck's live state.** The hub owns `~/.artideck/server/agent-subscriptions.json`, and `~/.config/ryugi/config.json` routes the feedback of every T3 thread. Read them only. Tests point `RYUGI_SERVER_HOME`, `RYUGI_HOSTS_CONFIG`, `RYUGI_HUB_SOCKET`, and `T3CODE_CLI_PATH` at temp dirs and fakes; new tests do the same.
-3. **A second serve.** A serve started by hand next to the launchd job starts a second set of watchers, which the hub and the watchers' own lock files then sort out. Restart the job with `launchctl kickstart -k gui/$(id -u)/dev.ryugi-t3.serve` instead.
+3. **A second serve.** A serve started by hand next to the launchd job starts a second set of watchers, which the hub and the watchers' own lock files then sort out. Restart the job with `launchctl kickstart -k gui/$(id -u)/dev.artideck-t3.serve` instead.
 4. **Sending to a real thread.** `deliver.cjs` aimed at a real thread starts a real agent turn. Point `T3CODE_CLI_PATH` at the fake T3 CLI from `test/deliver.test.cjs`.
 
 ## Hit every surface
@@ -57,7 +57,7 @@ This project's surfaces:
 
 ## Dev servers
 
-The launchd job `dev.ryugi-t3.serve`, installed by `./launchd.sh`, is the one process meant to outlive a session; the maintainer asked for it. Its watchers keep the binary they started with; after an Artideck upgrade, a watcher picks up the new binary the next time serve starts it.
+The launchd job `dev.artideck-t3.serve`, installed by `./launchd.sh`, is the one process meant to outlive a session; the maintainer asked for it. Its watchers keep the binary they started with; after an Artideck upgrade, a watcher picks up the new binary the next time serve starts it.
 
 - Stop what you started, by the PID you tracked. See "Killing by pattern".
 - Run dev servers and builds from your own shell so they end with your session. Do not detach them with `systemd-run`, `nohup`, `setsid`, or `tmux` unless the user asks for one that outlives the session. Detached servers ran for weeks and filled RAM and swap.
@@ -106,7 +106,7 @@ Most code changes do not need an internal documentation change. Agents can read 
 
 ## How it works
 
-`adeck start` in a T3 thread writes the subscription `t3:<thread id>`. serve sees the subscriptions file change and starts `ryugi-hook watch cmd` for that session, passing the host, session, and project on stdin. The watcher reads the host command from Artideck's config, starts the hub if it is down, and for each event runs `ryugi-t3`, which runs `deliver.cjs`, which sends the wake message with `t3 thread send`.
+`adeck start` in a T3 thread writes the subscription `t3:<thread id>`. serve sees the subscriptions file change and starts `ryugi-hook watch cmd` for that session, passing the host, session, and project on stdin. The watcher reads the host command from Artideck's config, starts the hub if it is down, and for each event runs `artideck-t3`, which runs `deliver.cjs`, which sends the wake message with `t3 thread send`.
 
 serve depends on three Artideck internals, none of them a public API: the subscriptions file format, read only in `sync()`; the `ryugi-hook watch cmd` stdin contract; and the binary location with the two variables the watcher needs from serve, `RYUGI_PLUGIN_ROOT` and a `PATH` that has `node`, all in `hook()`. An Artideck upgrade can break any of them.
 
