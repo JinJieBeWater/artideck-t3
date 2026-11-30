@@ -42,7 +42,9 @@ function hook(env) {
       best = { root, version };
   }
   if (!best) throw Error(`No Artideck plugin under ${plugins}`);
-  const bin = path.join(home, ".artideck/hook", best.version, "ryugi-hook");
+  // Releases up to 1.116.0 name the binary ryugi-hook.
+  const dir = path.join(home, ".artideck/hook", best.version);
+  const bin = ["adeck-hook", "ryugi-hook"].map((name) => path.join(dir, name)).find((file) => fs.existsSync(file)) || path.join(dir, "adeck-hook");
   fs.accessSync(bin, fs.constants.X_OK);
   // The watcher finds Artideck's launcher through RYUGI_PLUGIN_ROOT and runs it with `node` to start the hub.
   const PATH = [path.dirname(process.execPath), env.PATH].filter(Boolean).join(":");

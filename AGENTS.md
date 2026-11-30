@@ -29,7 +29,7 @@ We need to be on the same page with terminology. When communicating, use this la
 - **user** means the person using what this project ships.
 - **hub** means the shared Artideck server process. It detects new feedback and pushes it to the connection that holds each session.
 - **subscription** means an entry in `~/.artideck/server/agent-subscriptions.json`, keyed `host:session`. For T3 the session is the thread id.
-- **Artideck watcher** means a `ryugi-hook watch cmd` process. It holds one session's hub connection and runs the host command for each event. `adeck start` spawns one from the agent's shell; in a Claude thread, T3 kills it when the Claude CLI exits.
+- **Artideck watcher** means an `adeck-hook watch cmd` process (`ryugi-hook` up to 1.116.0). It holds one session's hub connection and runs the host command for each event. `adeck start` spawns one from the agent's shell; in a Claude thread, T3 kills it when the Claude CLI exits.
 - **serve** means `artideck-t3 serve`, the launchd-owned process that keeps an Artideck watcher running for every custom-host subscription.
 - **receipt** means the `delivery` field that `t3 thread send` returns. Each of its four values, `started`, `queued`, `steered`, and `restarted`, means the thread accepted the message.
 
@@ -106,9 +106,9 @@ Most code changes do not need an internal documentation change. Agents can read 
 
 ## How it works
 
-`adeck start` in a T3 thread writes the subscription `t3:<thread id>`. serve sees the subscriptions file change and starts `ryugi-hook watch cmd` for that session, passing the host, session, and project on stdin. The watcher reads the host command from Artideck's config, starts the hub if it is down, and for each event runs `artideck-t3`, which runs `deliver.cjs`, which sends the wake message with `t3 thread send`.
+`adeck start` in a T3 thread writes the subscription `t3:<thread id>`. serve sees the subscriptions file change and starts `adeck-hook watch cmd` for that session, passing the host, session, and project on stdin. The watcher reads the host command from Artideck's config, starts the hub if it is down, and for each event runs `artideck-t3`, which runs `deliver.cjs`, which sends the wake message with `t3 thread send`.
 
-serve depends on three Artideck internals, none of them a public API: the subscriptions file format, read only in `sync()`; the `ryugi-hook watch cmd` stdin contract; and the binary location with the two variables the watcher needs from serve, `RYUGI_PLUGIN_ROOT` and a `PATH` that has `node`, all in `hook()`. An Artideck upgrade can break any of them.
+serve depends on three Artideck internals, none of them a public API: the subscriptions file format, read only in `sync()`; the `adeck-hook watch cmd` stdin contract; and the binary location with the two variables the watcher needs from serve, `RYUGI_PLUGIN_ROOT` and a `PATH` that has `node`, all in `hook()`. An Artideck upgrade can break any of them.
 
 ## Taste
 

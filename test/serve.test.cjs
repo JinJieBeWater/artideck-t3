@@ -150,21 +150,22 @@ test("restarts the watcher when the host config changes", async (t) => {
   await Promise.all([gone, second]);
 });
 
-test("finds subscriptions and the watcher in Artideck's ~/.artideck store", async (t) => {
-  const { dir, env, hub, subscribe } = setup(t);
-  const home = path.join(dir, "home");
-  const store = path.join(home, ".artideck");
-  fs.mkdirSync(path.join(store, "hook/1.2.3"), { recursive: true });
-  fs.renameSync(env.RYUGI_SERVER_HOME, path.join(store, "server"));
-  fs.renameSync(env.RYUGI_HOOK_BIN, path.join(store, "hook/1.2.3/ryugi-hook"));
-  const plugin = path.join(dir, "install/plugins/codex/plugin");
-  fs.mkdirSync(path.join(plugin, "skills/artifacts/app"), { recursive: true });
-  fs.writeFileSync(path.join(plugin, "package.json"), JSON.stringify({ version: "1.2.3" }));
-  fs.writeFileSync(path.join(plugin, "skills/artifacts/app/ryugi.cjs"), "");
-  const { RYUGI_SERVER_HOME, RYUGI_HOOK_BIN, ...rest } = env;
-  const hello = helloFrom(hub, T3);
-  const server = serve({ env: { ...rest, HOME: home, RYUGI_INSTALL_ROOT: path.join(dir, "install") } });
-  t.after(() => server.close());
-  subscribe([T3], path.join(store, "server"));
-  await hello;
-});
+for (const name of ["adeck-hook", "ryugi-hook"])
+  test(`finds subscriptions and the ${name} watcher in Artideck's ~/.artideck store`, async (t) => {
+    const { dir, env, hub, subscribe } = setup(t);
+    const home = path.join(dir, "home");
+    const store = path.join(home, ".artideck");
+    fs.mkdirSync(path.join(store, "hook/1.2.3"), { recursive: true });
+    fs.renameSync(env.RYUGI_SERVER_HOME, path.join(store, "server"));
+    fs.renameSync(env.RYUGI_HOOK_BIN, path.join(store, `hook/1.2.3/${name}`));
+    const plugin = path.join(dir, "install/plugins/codex/plugin");
+    fs.mkdirSync(path.join(plugin, "skills/artifacts/app"), { recursive: true });
+    fs.writeFileSync(path.join(plugin, "package.json"), JSON.stringify({ version: "1.2.3" }));
+    fs.writeFileSync(path.join(plugin, "skills/artifacts/app/ryugi.cjs"), "");
+    const { RYUGI_SERVER_HOME, RYUGI_HOOK_BIN, ...rest } = env;
+    const hello = helloFrom(hub, T3);
+    const server = serve({ env: { ...rest, HOME: home, RYUGI_INSTALL_ROOT: path.join(dir, "install") } });
+    t.after(() => server.close());
+    subscribe([T3], path.join(store, "server"));
+    await hello;
+  });
