@@ -41,7 +41,7 @@ T3 CLI 的路径取 `T3CODE_CLI_PATH`，数据目录取 `T3CODE_HOME`，默认�
 
 `./launchd.sh` 装的是 launchd 任务 `dev.artideck-t3.serve`，它运行 [serve.cjs](serve.cjs)。任务开机启动，退出后自动拉起，日志在 `~/Library/Logs/artideck-t3.log`。
 
-`launchd.sh` 记下安装时 shell 里 `node` 的实际路径，serve 和它的 watcher 都用这个 node。Artideck 发现启动 hub 的 node 路径和正在跑的 hub 不同就会替换 hub，watcher 一用别的 node，就会和 agent 会话轮流重启 hub，打开的页面跟着断开。换了 node 版本后重新运行 `./launchd.sh`。
+`launchd.sh` 把运行它的 shell 的 `PATH` 写进任务，watcher 和 agent 会话用同一套方式找 `node`（比如 mise shims），升级 node 或项目各用各的版本时都不用重装。Artideck 发现启动 hub 的 node 路径和正在运行的 hub 不同就会替换 hub；watcher 要是用别的 node，就会和 agent 会话轮流重启 hub，打开的页面跟着断开。所以要在平时开 agent 的那个终端里运行 `./launchd.sh`，改了 shell 的 `PATH` 之后重新运行一次。
 
 Artideck 自己的做法是让 `adeck start` 在 agent 的 shell 里为每个会话拉起一个 watcher，由它持有 hub 连接。在 T3 里这个 watcher 活不长。Claude CLI 退出时，T3 会 `SIGKILL` 它留下的所有进程，watcher 也在其中。重启电脑后 watcher 也没了。没有连接，反馈就一直留在 hub 里。
 

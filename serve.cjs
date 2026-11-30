@@ -46,8 +46,17 @@ function hook(env) {
   const dir = path.join(home, ".artideck/hook", best.version);
   const bin = ["adeck-hook", "ryugi-hook"].map((name) => path.join(dir, name)).find((file) => fs.existsSync(file)) || path.join(dir, "adeck-hook");
   fs.accessSync(bin, fs.constants.X_OK);
-  // The watcher finds Artideck's launcher through RYUGI_PLUGIN_ROOT and runs it with `node` to start the hub.
-  const PATH = [path.dirname(process.execPath), env.PATH].filter(Boolean).join(":");
+  // The watcher starts the hub with the `node` on PATH, and Artideck replaces a hub started by a different node
+  // path; keep a PATH that finds node so watchers resolve it as agents do (mise shims), else fall back to ours.
+  const hasNode = (env.PATH || "").split(":").filter(Boolean).some((dir) => {
+    try {
+      fs.accessSync(path.join(dir, "node"), fs.constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  const PATH = hasNode ? env.PATH : [path.dirname(process.execPath), env.PATH].filter(Boolean).join(":");
   return { bin, env: { ...env, PATH, RYUGI_PLUGIN_ROOT: best.root } };
 }
 

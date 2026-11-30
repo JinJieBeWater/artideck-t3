@@ -45,7 +45,7 @@ const FAKE_WATCHER = `
 const net = require("node:net");
 const input = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
 const socket = net.connect(process.env.RYUGI_HUB_SOCKET);
-socket.write(JSON.stringify({ t: "hello", ...input, args: process.argv.slice(2) }) + "\\n");
+socket.write(JSON.stringify({ t: "hello", ...input, args: process.argv.slice(2), path: process.env.PATH }) + "\\n");
 socket.on("data", (chunk) => String(chunk).includes("replaced") && process.exit(0));
 `;
 
@@ -169,3 +169,41 @@ for (const name of ["adeck-hook", "ryugi-hook"])
     subscribe([T3], path.join(store, "server"));
     await hello;
   });
+
+// Moves the watcher into a ~/.artideck store so serve resolves it the way it does on a real machine.
+function installed(t, name = "adeck-hook") {
+  const setupResult = setup(t);
+  const { dir, env } = setupResult;
+  const home = path.join(dir, "home");
+  const store = path.join(home, ".artideck");
+  fs.mkdirSync(path.join(store, "hook/1.2.3"), { recursive: true });
+  fs.renameSync(env.RYUGI_SERVER_HOME, path.join(store, "server"));
+  fs.renameSync(env.RYUGI_HOOK_BIN, path.join(store, `hook/1.2.3/${name}`));
+  const plugin = path.join(dir, "install/plugins/codex/plugin");
+  fs.mkdirSync(path.join(plugin, "skills/artifacts/app"), { recursive: true });
+  fs.writeFileSync(path.join(plugin, "package.json"), JSON.stringify({ version: "1.2.3" }));
+  fs.writeFileSync(path.join(plugin, "skills/artifacts/app/ryugi.cjs"), "");
+  const { RYUGI_SERVER_HOME, RYUGI_HOOK_BIN, ...rest } = env;
+  return { ...setupResult, store, env: { ...rest, HOME: home, RYUGI_INSTALL_ROOT: path.join(dir, "install") } };
+}
+
+test("leaves a PATH that already finds node as it is, so the watcher resolves node the way agents do", async (t) => {
+  const { dir, env, hub, store, subscribe } = installed(t);
+  const bin = path.join(dir, "bin");
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, "node"), "", { mode: 0o755 });
+  const hello = helloFrom(hub, T3);
+  const server = serve({ env: { ...env, PATH: `${bin}:/usr/bin:/bin` } });
+  t.after(() => server.close());
+  subscribe([T3], path.join(store, "server"));
+  assert.equal((await hello).path, `${bin}:/usr/bin:/bin`);
+});
+
+test("puts its own node on a PATH that has none, as under launchd's default PATH", async (t) => {
+  const { env, hub, store, subscribe } = installed(t);
+  const hello = helloFrom(hub, T3);
+  const server = serve({ env: { ...env, PATH: "/usr/bin:/bin" } });
+  t.after(() => server.close());
+  subscribe([T3], path.join(store, "server"));
+  assert.equal((await hello).path, `${path.dirname(process.execPath)}:/usr/bin:/bin`);
+});
