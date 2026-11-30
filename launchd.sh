@@ -10,6 +10,8 @@ if [ "${1-}" = uninstall ]; then
   exit 0
 fi
 entry=$(/usr/bin/readlink -f "$0")
+# The hub restarts whenever a caller's node path differs, so serve's watchers must run the agents' node.
+node=$(node -p process.execPath)
 mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
 # AbandonProcessGroup keeps a hub that one of serve's watchers started alive across serve's restarts.
 cat > "$plist" <<PLIST
@@ -19,7 +21,7 @@ cat > "$plist" <<PLIST
 <dict>
   <key>Label</key><string>$label</string>
   <key>ProgramArguments</key>
-  <array><string>${entry%/*}/artideck-t3</string><string>serve</string></array>
+  <array><string>$node</string><string>${entry%/*}/serve.cjs</string></array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>ThrottleInterval</key><integer>10</integer>
