@@ -23,7 +23,7 @@ if (!thread) {
   process.exit(1);
 }
 if (args[1] === "show") {
-  console.log(JSON.stringify({ thread: { threadId: id, archived: !!thread.archived }, messages: thread.messages || [] }));
+  console.log(JSON.stringify({ thread: { threadId: id, archived: !!thread.archived, settled: !!thread.settled }, messages: thread.messages || [] }));
 } else if (state.send === "lost-receipt") {
   thread.messages = [...(thread.messages || []), { role: "user", text: stdin }];
   fs.writeFileSync(path.join(dir, "state.json"), JSON.stringify(state));
@@ -67,6 +67,7 @@ for (const delivery of ["started", "queued", "steered", "restarted"])
 
 for (const [name, threads] of [
   ["an archived thread", { [THREAD]: { archived: true } }],
+  ["a settled thread", { [THREAD]: { settled: true } }],
   ["a thread T3 no longer has", {}],
 ])
   test(`unsubscribes from ${name} without sending`, (t) => {

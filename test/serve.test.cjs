@@ -57,6 +57,24 @@ const socket = net.connect(process.env.RYUGI_HUB_SOCKET);
 socket.end(JSON.stringify({ t: "hello", ...input }) + "\\n", () => process.exit(0));
 `;
 
+// A stand-in for the T3 CLI's `thread show`: threads come from t3.json, every asked id lands in t3-calls.log.
+const FAKE_T3 = `
+const fs = require("node:fs"), path = require("node:path");
+const id = process.argv.at(-1);
+fs.appendFileSync(path.join(__dirname, "t3-calls.log"), id + "\\n");
+const state = JSON.parse(fs.readFileSync(path.join(__dirname, "t3.json"), "utf8"));
+if (state.fail) {
+  process.stderr.write("server unavailable\\n");
+  process.exit(1);
+}
+const thread = state.threads[id];
+if (!thread) {
+  process.stderr.write("Thread " + id + " is no longer available.\\n");
+  process.exit(1);
+}
+console.log(JSON.stringify({ thread: { threadId: id, archived: !!thread.archived, settled: !!thread.settled }, messages: [] }));
+`;
+
 function setup(t, script = FAKE_WATCHER) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rt3-"));
   const home = path.join(dir, "server");
@@ -65,6 +83,11 @@ function setup(t, script = FAKE_WATCHER) {
   fs.writeFileSync(watcher, `#!${process.execPath}\n${script}`, { mode: 0o755 });
   const config = path.join(dir, "config.json");
   const host = (command) => fs.writeFileSync(config, JSON.stringify({ hosts: { t3: { env: "T3CODE_THREAD_ID", command: [command] } } }));
+  const t3 = path.join(dir, "t3");
+  fs.writeFileSync(t3, `#!${process.execPath}\n${FAKE_T3}`, { mode: 0o755 });
+  const threads = (state) => fs.writeFileSync(path.join(dir, "t3.json"), JSON.stringify(state));
+  threads({ threads: { "thread-1": {} } });
+  const asked = () => (fs.existsSync(path.join(dir, "t3-calls.log")) ? fs.readFileSync(path.join(dir, "t3-calls.log"), "utf8").trim().split("\n") : []);
   host("/bin/true");
   const subscribe = (keys, at = home) =>
     fs.writeFileSync(
@@ -73,13 +96,17 @@ function setup(t, script = FAKE_WATCHER) {
     );
   const socketPath = path.join(dir, "hub.sock");
   const hub = fakeHub(socketPath);
-  const env = { ...process.env, RYUGI_HUB_SOCKET: socketPath, RYUGI_SERVER_HOME: home, RYUGI_HOSTS_CONFIG: config, RYUGI_HOOK_BIN: watcher };
+  const env = { ...process.env, RYUGI_HUB_SOCKET: socketPath, RYUGI_SERVER_HOME: home, RYUGI_HOSTS_CONFIG: config, RYUGI_HOOK_BIN: watcher, T3CODE_CLI_PATH: t3, T3CODE_HOME: dir };
   t.after(() => {
     hub.server.close();
     fs.rmSync(dir, { recursive: true, force: true });
   });
-  return { dir, env, hub, host, subscribe };
+  return { dir, env, hub, host, subscribe, threads, asked };
 }
+
+const until = async (done) => {
+  while (!done()) await new Promise((resolve) => setTimeout(resolve, 10));
+};
 
 const helloFrom = (hub, key) => new Promise((resolve) => hub.on("hello", (k, message) => k === key && resolve(message)));
 
@@ -105,6 +132,56 @@ test("stops the watcher when the subscription goes away", async (t) => {
   const gone = once(hub, "gone");
   subscribe([]);
   assert.deepEqual(await gone, [T3]);
+});
+
+test("stops the watcher of a thread T3 has archived and starts it again once the thread is back", async (t) => {
+  const { env, hub, subscribe, threads } = setup(t);
+  threads({ threads: { "thread-1": { archived: true } } });
+  subscribe([T3]);
+  const lines = [];
+  const server = serve({ env, log: (...parts) => lines.push(parts.join(" ")), checkMs: 0 });
+  t.after(() => server.close());
+  await until(() => lines.some((line) => line.includes(T3) && line.includes("ended")));
+  await until(() => !hub.live.has(T3));
+  threads({ threads: { "thread-1": {} } });
+  const back = helloFrom(hub, T3);
+  subscribe([T3]);
+  await back;
+});
+
+test("stops the watcher of a thread that has been settled", async (t) => {
+  const { env, hub, subscribe, threads } = setup(t);
+  threads({ threads: { "thread-1": { settled: true } } });
+  subscribe([T3]);
+  const lines = [];
+  const server = serve({ env, log: (...parts) => lines.push(parts.join(" ")) });
+  t.after(() => server.close());
+  await until(() => lines.some((line) => line.includes(T3) && line.includes("ended")));
+  await until(() => !hub.live.has(T3));
+});
+
+test("stops the watcher of a thread T3 no longer has", async (t) => {
+  const { env, hub, subscribe, threads } = setup(t);
+  threads({ threads: {} });
+  subscribe([T3]);
+  const lines = [];
+  const server = serve({ env, log: (...parts) => lines.push(parts.join(" ")) });
+  t.after(() => server.close());
+  await until(() => lines.some((line) => line.includes(T3) && line.includes("ended")));
+  await until(() => !hub.live.has(T3));
+});
+
+test("keeps the watcher while T3 cannot say whether the thread is still there", async (t) => {
+  const { env, hub, subscribe, threads, asked } = setup(t);
+  threads({ fail: true });
+  subscribe([T3]);
+  const hello = helloFrom(hub, T3);
+  const server = serve({ env });
+  t.after(() => server.close());
+  await hello;
+  await until(() => asked().includes("thread-1"));
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.ok(hub.live.has(T3));
 });
 
 test("takes the session back after a Artideck watcher replaces it", async (t) => {

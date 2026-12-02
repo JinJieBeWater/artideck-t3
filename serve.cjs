@@ -7,12 +7,15 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
+const thread = require("./thread.cjs");
 
 const SYNC_MS = 60000;
 const RESPAWN_MS = 1000;
 const MAX_RESPAWN_MS = 60000;
 // A watcher exits at once when another live watcher already holds its session; back off instead of spinning.
 const SETTLED_MS = 10000;
+// How long a T3 thread's live-or-ended verdict holds before serve asks again; a reopened thread comes back after it.
+const CHECK_MS = 10 * 60000;
 
 const readJson = (file) => {
   try {
@@ -60,13 +63,36 @@ function hook(env) {
   return { bin, env: { ...env, PATH, RYUGI_PLUGIN_ROOT: best.root } };
 }
 
-function serve({ env = process.env, log = defaultLog, respawnMs = RESPAWN_MS, maxRespawnMs = MAX_RESPAWN_MS } = {}) {
+function serve({ env = process.env, log = defaultLog, respawnMs = RESPAWN_MS, maxRespawnMs = MAX_RESPAWN_MS, checkMs = CHECK_MS } = {}) {
   const home = env.HOME || os.homedir();
   const serverHome = env.RYUGI_SERVER_HOME || path.join(home, ".artideck/server");
   const subscriptionsFile = path.join(serverHome, "agent-subscriptions.json");
   const hostsFile = env.RYUGI_HOSTS_CONFIG || path.join(env.XDG_CONFIG_HOME || path.join(home, ".config"), "ryugi/config.json");
   const watchers = new Map();
   let closed = false;
+  // Artideck unsubscribes a T3 thread only when a delivery finds it gone, so a finished thread with no new feedback
+  // stays subscribed; serve asks T3 itself and keeps no watcher for a thread that is archived, settled or deleted.
+  const verdicts = new Map();
+  const asking = new Set();
+  let queue = Promise.resolve();
+  function ask(key) {
+    if (asking.has(key)) return;
+    asking.add(key);
+    // One `t3` call at a time, so a cold start with dozens of subscriptions does not fork dozens at once.
+    queue = queue
+      .then(() => thread.ended(env, key.slice(key.indexOf(":") + 1)))
+      .then((ended) => {
+        asking.delete(key);
+        // T3 could not say: keep the watcher and ask again on the next sync.
+        if (closed || ended === null) return;
+        const was = verdicts.get(key)?.ended;
+        verdicts.set(key, { ended, at: Date.now() });
+        if (was === ended) return;
+        if (ended) log("thread", key, "ended in T3; not watching it");
+        else if (was) log("thread", key, "is back in T3; watching it again");
+        sync();
+      });
+  }
 
   function restart(key, watcher, settled) {
     watcher.delay = settled ? respawnMs : Math.min(watcher.delay * 2, maxRespawnMs);
@@ -109,11 +135,19 @@ function serve({ env = process.env, log = defaultLog, respawnMs = RESPAWN_MS, ma
   function sync() {
     const hosts = readJson(hostsFile)?.hosts || {};
     const wanted = new Map();
-    for (const [key, value] of Object.entries(readJson(subscriptionsFile) || {})) {
+    const subscriptions = readJson(subscriptionsFile) || {};
+    for (const [key, value] of Object.entries(subscriptions)) {
       const host = hosts[key.slice(0, key.indexOf(":"))];
       const project = value?.items?.[0]?.project;
-      if (host && typeof project === "string") wanted.set(key, { project, config: JSON.stringify(host) });
+      if (!host || typeof project !== "string") continue;
+      if (host.env === "T3CODE_THREAD_ID") {
+        const verdict = verdicts.get(key);
+        if (!verdict || Date.now() - verdict.at >= checkMs) ask(key);
+        if (verdict?.ended) continue;
+      }
+      wanted.set(key, { project, config: JSON.stringify(host) });
     }
+    for (const key of verdicts.keys()) if (!(key in subscriptions)) verdicts.delete(key);
     // A changed host config restarts the watcher so it runs the new command.
     for (const [key, watcher] of watchers) if (wanted.get(key)?.config !== watcher.config) stop(key);
     for (const [key, { project, config }] of wanted) {

@@ -1,13 +1,11 @@
 // Artideck custom-host delivery command (Artideck 1.102.8+): reads one event on stdin and sends its wake message
 // to the T3 thread named by `session`. Exit 0 = delivered, 10 = thread gone (Artideck unsubscribes), else retry.
 const fs = require("node:fs");
-const os = require("node:os");
-const path = require("node:path");
 const { execFileSync } = require("node:child_process");
+const { GONE, cli, over } = require("./thread.cjs");
 
 const UNSUBSCRIBE = 10;
-const t3 = process.env.T3CODE_CLI_PATH || path.join(os.homedir(), ".t3/bin/t3");
-const base = path.resolve(process.env.T3CODE_HOME || path.join(os.homedir(), ".t3"));
+const { t3, base } = cli();
 const call = (op, args, input) =>
   JSON.parse(
     execFileSync(t3, ["thread", op, "--base-dir", base, "--json", ...args], {
@@ -27,14 +25,14 @@ function thread(messages) {
   try {
     return call("show", ["--messages", String(messages), session]);
   } catch (e) {
-    if (/is no longer available/.test(failure(e))) return null;
+    if (GONE.test(failure(e))) return null;
     throw e;
   }
 }
 
 try {
   const before = thread(1);
-  if (!before || before.thread.archived) process.exit(UNSUBSCRIBE);
+  if (!before || over(before.thread)) process.exit(UNSUBSCRIBE);
   try {
     const ack = call("send", [session, "-"], wakeMessage);
     const landed = ["started", "queued", "steered", "restarted"].includes(ack.delivery);

@@ -30,7 +30,7 @@ We need to be on the same page with terminology. When communicating, use this la
 - **hub** means the shared Artideck server process. It detects new feedback and pushes it to the connection that holds each session.
 - **subscription** means an entry in `~/.artideck/server/agent-subscriptions.json`, keyed `host:session`. For T3 the session is the thread id.
 - **Artideck watcher** means an `adeck-hook watch cmd` process (`ryugi-hook` up to 1.116.0). It holds one session's hub connection and runs the host command for each event. `adeck start` spawns one from the agent's shell; in a Claude thread, T3 kills it when the Claude CLI exits.
-- **serve** means `artideck-t3 serve`, the launchd-owned process that keeps an Artideck watcher running for every custom-host subscription.
+- **serve** means `artideck-t3 serve`, the launchd-owned process that keeps an Artideck watcher running for every custom-host subscription whose T3 thread is still open. Artideck unsubscribes a thread only when a delivery finds it over, so serve asks T3 and skips threads that are archived, settled or deleted.
 - **receipt** means the `delivery` field that `t3 thread send` returns. Each of its four values, `started`, `queued`, `steered`, and `restarted`, means the thread accepted the message.
 
 ## Ways to hurt yourself
