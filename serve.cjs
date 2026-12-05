@@ -1,8 +1,7 @@
 // Keeps Artideck's own watcher running for every custom-host subscription, from one launchd-owned process.
-// Artideck starts each session's watcher from the agent's shell, and T3 SIGKILLs whatever a Claude CLI
-// leaves behind when it exits, so those watchers die and feedback waits in the hub. Watchers started here
-// sit outside T3's process tree. The hub keeps the newest connection per session and a replaced watcher
-// exits, so a watcher started again here takes the session back.
+// The watcher `adeck start` spawns does not come back after a reboot, and it waits on an ended thread until
+// feedback arrives; serve covers both. Artideck allows one watcher per session, so serve's exits at once
+// while an agent-started one holds it and takes over after that one is gone.
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");

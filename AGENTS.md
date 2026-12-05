@@ -10,7 +10,7 @@ Artideck reads only the exit code. 0 means delivered, 10 means the thread is gon
 
 ### Watchers never fight over a session
 
-The hub keeps only the newest connection for each session, and an Artideck watcher exits once it is replaced. When an agent's watcher replaces serve's, serve starts its own again a second later and the agent's watcher exits. That exit is what keeps the two quiet. If upstream makes a replaced watcher reconnect, they replace each other every second. After an Artideck upgrade, check that a replaced watcher still stops (`Signal::Replaced` in upstream `hook/src/cmd.rs`) and watch `~/Library/Logs/artideck-t3.log` for a restart loop.
+Artideck allows one watcher per session through its worker file, `~/.cache/ryugi/cmd-comment-watch/workers/<host>/<session>.json`. A second `watch cmd` exits at once while the recorded PID is alive with the same command, and `adeck start` spawns none then. So serve's watcher exits at once while an agent-started one holds the session, backs off to 60 seconds, and takes over after that one exits. The hub also keeps only the newest connection per session, and a replaced watcher exits. If upstream drops either rule, the two replace each other every second. After an Artideck upgrade, check `worker::claim` and `Signal::Replaced` in upstream `hook/src/`, and watch `~/Library/Logs/artideck-t3.log` for a restart loop.
 
 ## How we work
 
@@ -29,7 +29,7 @@ We need to be on the same page with terminology. When communicating, use this la
 - **user** means the person using what this project ships.
 - **hub** means the shared Artideck server process. It detects new feedback and pushes it to the connection that holds each session.
 - **subscription** means an entry in `~/.artideck/server/agent-subscriptions.json`, keyed `host:session`. For T3 the session is the thread id.
-- **Artideck watcher** means an `adeck-hook watch cmd` process (`ryugi-hook` up to 1.116.0). It holds one session's hub connection and runs the host command for each event. `adeck start` spawns one from the agent's shell; in a Claude thread, T3 kills it when the Claude CLI exits.
+- **Artideck watcher** means an `adeck-hook watch cmd` process (`ryugi-hook` up to 1.116.0). It holds one session's hub connection and runs the host command for each event. `adeck start` spawns one detached from the agent's process tree. It outlives the Claude CLI but not a reboot, and it stays until a delivery finds its thread over.
 - **serve** means `artideck-t3 serve`, the launchd-owned process that keeps an Artideck watcher running for every custom-host subscription whose T3 thread is still open. Artideck unsubscribes a thread only when a delivery finds it over, so serve asks T3, skips threads that are archived, settled or deleted, and ends their agent-started watcher with `adeck-hook cmd-stop`.
 - **receipt** means the `delivery` field that `t3 thread send` returns. Each of its four values, `started`, `queued`, `steered`, and `restarted`, means the thread accepted the message.
 
@@ -65,7 +65,7 @@ The launchd job `dev.artideck-t3.serve`, installed by `./launchd.sh`, is the one
 
 ## Verifying
 
-`npm test` runs the whole suite in about three seconds; run one file with `node --test test/serve.test.cjs`. The serve tests use a fake watcher and a fake hub. A broken restart makes a serve test hang, not fail. Run the suite in the background, capture its PID, and kill that PID if it is still running after 40 seconds.
+`npm test` runs the whole suite in about six seconds; run one file with `node --test test/serve.test.cjs`. The serve tests use a fake watcher and a fake hub. A broken restart makes a serve test hang, not fail. Run the suite in the background, capture its PID, and kill that PID if it is still running after 40 seconds.
 
 - Test behavior that can break, such as orchestration, protocol translation, auth and permission guards, persistence and migrations, external-format parsing, race fixes, and the logic a bug fix changed. Leave out tests for what types already guarantee, trivial logic, copy text, smoke runs, mock-call mirrors, callback wiring, and props rendered to static markup.
 - Extend before you add. When an existing test or table covers the behavior, add a row or an assertion there. Write a new test only when no case fits.
@@ -108,14 +108,14 @@ Most code changes do not need an internal documentation change. Agents can read 
 
 `adeck start` in a T3 thread writes the subscription `t3:<thread id>`. serve sees the subscriptions file change and starts `adeck-hook watch cmd` for that session, passing the host, session, and project on stdin. The watcher reads the host command from Artideck's config, starts the hub if it is down, and for each event runs `artideck-t3`, which runs `deliver.cjs`, which sends the wake message with `t3 thread send`.
 
-serve depends on three Artideck internals, none of them a public API: the subscriptions file format, read only in `sync()`; the `adeck-hook watch cmd` stdin contract; and the binary location with the two variables the watcher needs from serve, `RYUGI_PLUGIN_ROOT` and a `PATH` that has `node`, all in `hook()`. An Artideck upgrade can break any of them.
+serve depends on four Artideck internals, none of them a public API: the subscriptions file format, read only in `sync()`; the stdin contract of `adeck-hook watch cmd` and `adeck-hook cmd-stop`; the one-watcher-per-session worker file; and the binary location with the two variables the watcher needs from serve, `RYUGI_PLUGIN_ROOT` and a `PATH` that has `node`, all in `hook()`. An Artideck upgrade can break any of them.
 
 ## Taste
 
 - Default to no comment. Write one only for a constraint, an external quirk, or an invariant the code can't show, in one line where you can and four at most. Don't restate names or signatures, narrate steps, record history, or explain the fix you just made; the PR carries that.
 - If a rule here fights the task in front of you, say so loudly and get a human sign-off before breaking it.
 - Plain CommonJS, no dependencies, no build step. Let Artideck's own watcher do everything that speaks the hub protocol; serve only decides which watchers should be running.
-- `deliver.cjs` is the lasting part. serve and `launchd.sh` exist only because the Artideck watcher dies inside T3. Once Artideck keeps custom-host watchers alive outside the agent's process tree, delete `serve.cjs`, `launchd.sh`, their tests, and the README section about them.
+- `deliver.cjs` is the lasting part. serve and `launchd.sh` exist only because Artideck restarts no watcher after a reboot and an agent-started watcher outlives its thread. Once Artideck does both itself, delete `serve.cjs`, `launchd.sh`, their tests, and the README section about them.
 
 ## Additional tips
 
