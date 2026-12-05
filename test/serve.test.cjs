@@ -40,13 +40,17 @@ function fakeHub(socketPath) {
   return hub;
 }
 
-// A stand-in for `ryugi-hook watch cmd`: says hello with what it read on stdin and exits once replaced, as the real one does.
+// A stand-in for `adeck-hook watch cmd`: says hello with what it read on stdin and exits once replaced, as the real one does.
+// As `adeck-hook cmd-stop` it reports the session it was asked to stop.
 const FAKE_WATCHER = `
 const net = require("node:net");
 const input = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
 const socket = net.connect(process.env.RYUGI_HUB_SOCKET);
-socket.write(JSON.stringify({ t: "hello", ...input, args: process.argv.slice(2), path: process.env.PATH }) + "\\n");
-socket.on("data", (chunk) => String(chunk).includes("replaced") && process.exit(0));
+if (process.argv[2] === "cmd-stop") socket.end(JSON.stringify({ t: "cmd-stop", ...input }) + "\\n", () => process.exit(0));
+else {
+  socket.write(JSON.stringify({ t: "hello", ...input, args: process.argv.slice(2), path: process.env.PATH }) + "\\n");
+  socket.on("data", (chunk) => String(chunk).includes("replaced") && process.exit(0));
+}
 `;
 
 // Exits right after hello, as a Artideck watcher does when another live watcher holds its session.
@@ -138,11 +142,15 @@ test("stops the watcher of a thread T3 has archived and starts it again once the
   const { env, hub, subscribe, threads } = setup(t);
   threads({ threads: { "thread-1": { archived: true } } });
   subscribe([T3]);
+  // The watcher `adeck start` spawned from the agent's shell is not serve's child; only cmd-stop reaches it.
+  const agentWatcherStopped = new Promise((resolve) => hub.on("cmd-stop", (_, message) => resolve(message)));
   const lines = [];
   const server = serve({ env, log: (...parts) => lines.push(parts.join(" ")), checkMs: 0 });
   t.after(() => server.close());
   await until(() => lines.some((line) => line.includes(T3) && line.includes("ended")));
   await until(() => !hub.live.has(T3));
+  const stopped = await agentWatcherStopped;
+  assert.deepEqual([stopped.host, stopped.session], ["t3", "thread-1"]);
   threads({ threads: { "thread-1": {} } });
   const back = helloFrom(hub, T3);
   subscribe([T3]);
@@ -178,10 +186,13 @@ test("keeps the watcher while T3 cannot say whether the thread is still there", 
   const hello = helloFrom(hub, T3);
   const server = serve({ env });
   t.after(() => server.close());
+  const stops = [];
+  hub.on("cmd-stop", (_, message) => stops.push(message));
   await hello;
   await until(() => asked().includes("thread-1"));
   await new Promise((resolve) => setTimeout(resolve, 200));
   assert.ok(hub.live.has(T3));
+  assert.deepEqual(stops, []);
 });
 
 test("takes the session back after a Artideck watcher replaces it", async (t) => {

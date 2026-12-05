@@ -87,11 +87,27 @@ function serve({ env = process.env, log = defaultLog, respawnMs = RESPAWN_MS, ma
         if (closed || ended === null) return;
         const was = verdicts.get(key)?.ended;
         verdicts.set(key, { ended, at: Date.now() });
+        if (ended) stopAgentWatcher(key);
         if (was === ended) return;
         if (ended) log("thread", key, "ended in T3; not watching it");
         else if (was) log("thread", key, "is back in T3; watching it again");
         sync();
       });
+  }
+
+  // `adeck start` spawns its watcher detached, outside serve's children; Artideck's cmd-stop ends whichever holds the session.
+  function stopAgentWatcher(key) {
+    const at = key.indexOf(":");
+    let child;
+    try {
+      const { bin, env: childEnv } = hook(env);
+      child = spawn(bin, ["cmd-stop"], { env: childEnv, stdio: ["pipe", "ignore", "inherit"] });
+    } catch (error) {
+      return log("cannot stop watcher for", key, error.message);
+    }
+    child.once("error", (error) => log("cmd-stop", key, error.message));
+    child.stdin.on("error", () => {});
+    child.stdin.end(JSON.stringify({ host: key.slice(0, at), session: key.slice(at + 1) }));
   }
 
   function restart(key, watcher, settled) {
