@@ -8,6 +8,7 @@ const test = require("node:test");
 const deliver = path.join(__dirname, "..", "artideck-t3");
 const THREAD = "thread-1";
 const MESSAGE = "Artideck choices artboard/layout round r1 submitted (1 group). Draw the next round.";
+const EVENT = { type: "ryugi-choices", artifact: "artboard/layout", submit: "s1" };
 
 // A stand-in for the T3 CLI: threads and the send outcome come from state.json, every call lands in calls.jsonl.
 const FAKE_T3 = `
@@ -36,22 +37,28 @@ if (args[1] === "show") {
 }
 `;
 
-function run(t, state) {
+function run(t, state, env = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "artideck-t3-deliver-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const t3 = path.join(dir, "t3");
   fs.writeFileSync(t3, "#!" + process.execPath + "\n" + FAKE_T3, { mode: 0o755 });
   fs.writeFileSync(path.join(dir, "state.json"), JSON.stringify(state));
   const result = spawnSync(deliver, [], {
-    input: JSON.stringify({ protocol: 1, host: "t3", session: THREAD, wakeMessage: MESSAGE, event: {} }),
+    input: JSON.stringify({ protocol: 1, host: "t3", session: THREAD, wakeMessage: MESSAGE, event: EVENT }),
     // Agent shells from the old bridge still carry this; delivery must not depend on the file existing.
-    env: { ...process.env, T3CODE_CLI_PATH: t3, T3CODE_HOME: dir, NODE_OPTIONS: "--require /nonexistent/preload.cjs" },
+    env: {
+      ...process.env,
+      T3CODE_CLI_PATH: t3,
+      T3CODE_HOME: dir,
+      ARTIDECK_T3_EVENT_LOG: path.join(dir, "events.jsonl"),
+      NODE_OPTIONS: "--require /nonexistent/preload.cjs",
+      ...env,
+    },
     encoding: "utf8",
   });
-  const calls = fs.existsSync(path.join(dir, "calls.jsonl"))
-    ? fs.readFileSync(path.join(dir, "calls.jsonl"), "utf8").trim().split("\n").map(JSON.parse)
-    : [];
-  return { ...result, sends: calls.filter((c) => c.args[1] === "send"), dir };
+  const lines = (file) =>
+    fs.existsSync(path.join(dir, file)) ? fs.readFileSync(path.join(dir, file), "utf8").trim().split("\n").map(JSON.parse) : [];
+  return { ...result, sends: lines("calls.jsonl").filter((c) => c.args[1] === "send"), logged: lines("events.jsonl"), dir };
 }
 
 // T3 answers started for an idle thread, queued behind a running turn, and steered or restarted when it folds the message into one.
@@ -63,7 +70,16 @@ for (const delivery of ["started", "queued", "steered", "restarted"])
     assert.equal(r.sends.length, 1);
     assert.deepEqual(r.sends[0].args, ["thread", "send", "--base-dir", r.dir, "--json", THREAD, "-"]);
     assert.equal(r.sends[0].stdin, MESSAGE);
+    assert.equal(r.logged.length, 1);
+    assert.equal(r.logged[0].session, THREAD);
+    assert.deepEqual(r.logged[0].event, { type: "ryugi-choices", artifact: "artboard/layout", submit: "s1" });
   });
+
+test("an event log that cannot be written does not stop the delivery", (t) => {
+  const r = run(t, { threads: { [THREAD]: {} } }, { ARTIDECK_T3_EVENT_LOG: "/nonexistent/dir/events.jsonl" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.sends.length, 1);
+});
 
 for (const [name, threads] of [
   ["an archived thread", { [THREAD]: { archived: true } }],

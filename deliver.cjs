@@ -1,6 +1,8 @@
 // Artideck custom-host delivery command (Artideck 1.102.8+): reads one event on stdin and sends its wake message
 // to the T3 thread named by `session`. Exit 0 = delivered, 10 = thread gone (Artideck unsubscribes), else retry.
 const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const { GONE, cli, over } = require("./thread.cjs");
 
@@ -19,7 +21,13 @@ const call = (op, args, input) =>
   );
 const failure = (e) => String(e.stderr || e.message);
 
-const { session, wakeMessage } = JSON.parse(fs.readFileSync(0, "utf8"));
+const payload = JSON.parse(fs.readFileSync(0, "utf8"));
+const { session, wakeMessage } = payload;
+// Diagnostic: keeps what Artideck sent, to learn whether an event names who submitted it. Never fails a delivery.
+const log = process.env.ARTIDECK_T3_EVENT_LOG || path.join(os.homedir(), "Library/Logs/artideck-t3-events.jsonl");
+try {
+  fs.appendFileSync(log, JSON.stringify({ at: new Date().toISOString(), ...payload }) + "\n", { mode: 0o600 });
+} catch {}
 // Thread state, or null when T3 no longer has the thread; any other failure is left to Artideck's retry.
 function thread(messages) {
   try {
