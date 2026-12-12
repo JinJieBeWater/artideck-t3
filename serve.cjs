@@ -119,6 +119,7 @@ function serve({ env = process.env, log = defaultLog, respawnMs = RESPAWN_MS, ma
     let child;
     try {
       const { bin, env: childEnv } = hook(env);
+      watcher.bin = bin;
       child = spawn(bin, ["watch", "cmd"], { cwd: watcher.project, env: childEnv, stdio: ["pipe", "ignore", "inherit"] });
     } catch (error) {
       log("cannot start watcher for", key, error.message);
@@ -163,8 +164,20 @@ function serve({ env = process.env, log = defaultLog, respawnMs = RESPAWN_MS, ma
       wanted.set(key, { project, config: JSON.stringify(host) });
     }
     for (const key of verdicts.keys()) if (!(key in subscriptions)) verdicts.delete(key);
+    let bin = null;
+    try {
+      bin = hook(env).bin;
+    } catch {}
     // A changed host config restarts the watcher so it runs the new command.
-    for (const [key, watcher] of watchers) if (wanted.get(key)?.config !== watcher.config) stop(key);
+    for (const [key, watcher] of watchers) {
+      if (wanted.get(key)?.config !== watcher.config) stop(key);
+      // After an Artideck upgrade every running watcher, the agent-started ones too, stays on the old binary until ended.
+      else if (bin && watcher.bin && watcher.bin !== bin) {
+        log("watcher", key, "moving to", bin);
+        stop(key);
+        stopAgentWatcher(key);
+      }
+    }
     for (const [key, { project, config }] of wanted) {
       if (watchers.has(key)) continue;
       const watcher = { project, config, child: null, timer: null, delay: respawnMs };

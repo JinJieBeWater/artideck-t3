@@ -48,7 +48,7 @@ const input = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
 const socket = net.connect(process.env.RYUGI_HUB_SOCKET);
 if (process.argv[2] === "cmd-stop") socket.end(JSON.stringify({ t: "cmd-stop", ...input }) + "\\n", () => process.exit(0));
 else {
-  socket.write(JSON.stringify({ t: "hello", ...input, args: process.argv.slice(2), path: process.env.PATH }) + "\\n");
+  socket.write(JSON.stringify({ t: "hello", ...input, args: process.argv.slice(2), path: process.env.PATH, bin: __filename }) + "\\n");
   socket.on("data", (chunk) => String(chunk).includes("replaced") && process.exit(0));
 }
 `;
@@ -294,4 +294,23 @@ test("puts its own node on a PATH that has none, as under launchd's default PATH
   t.after(() => server.close());
   subscribe([T3], path.join(store, "server"));
   assert.equal((await hello).path, `${path.dirname(process.execPath)}:/usr/bin:/bin`);
+});
+
+test("moves each session onto the new watcher binary once Artideck is upgraded", async (t) => {
+  const { dir, env, hub, store, subscribe } = installed(t);
+  const first = helloFrom(hub, T3);
+  const server = serve({ env });
+  t.after(() => server.close());
+  subscribe([T3], path.join(store, "server"));
+  await first;
+  const stopped = new Promise((resolve) => hub.on("cmd-stop", (_, message) => resolve(message)));
+  const upgraded = new Promise((resolve) => hub.on("hello", (key, message) => key === T3 && message.bin.includes("1.2.4") && resolve()));
+  fs.mkdirSync(path.join(store, "hook/1.2.4"));
+  fs.copyFileSync(path.join(store, "hook/1.2.3/adeck-hook"), path.join(store, "hook/1.2.4/adeck-hook"));
+  fs.chmodSync(path.join(store, "hook/1.2.4/adeck-hook"), 0o755);
+  fs.writeFileSync(path.join(dir, "install/plugins/codex/plugin/package.json"), JSON.stringify({ version: "1.2.4" }));
+  subscribe([T3], path.join(store, "server"));
+  const message = await stopped;
+  assert.deepEqual([message.host, message.session], ["t3", "thread-1"]);
+  await upgraded;
 });
