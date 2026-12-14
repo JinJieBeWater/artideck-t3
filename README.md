@@ -49,6 +49,8 @@ serve.cjs 为每个自定义宿主的订阅运行一个 Artideck 自己的 watch
 
 线程归档、收尾或删除后，Artideck 要等下一条反馈投递时才发现并退订；没有新反馈的线程会一直挂着订阅。所以 serve 每 10 分钟用 `t3 thread show` 问一次每个 T3 订阅的线程，已归档、已收尾或已删除就不为它起 watcher，并用 `adeck-hook cmd-stop` 结束 `adeck start` 为它拉起的那个，线程重新打开后再起；T3 答不上来时照常保留。
 
+订阅被 Artideck 删掉后，`adeck start` 拉起的那个 watcher 不会跟着退出，会一直跑到重启电脑（实测有的跑了 5 天，还用着旧版 hook）。serve 每次同步时会检查 `~/.cache/ryugi/cmd-comment-watch/workers/<宿主>/` 下的 worker 文件，把没有对应订阅、且存在超过一分钟的那些用 `cmd-stop` 结束掉。
+
 serve.cjs 依赖 Artideck 的内部实现，Artideck 升级后可能失效。升级后看一眼 `~/Library/Logs/artideck-t3.log`，watcher 反复重启就是出了问题。重试间隔退到 60 秒后，日志只再记一行，结尾是 `(quiet until it stays up)`，之后 serve 每分钟静默重试。这通常说明这个会话由另一个仍在运行的 watcher 持有，比如线程里 `adeck start` 拉起的那个。它退出后，serve 下一次重试就会接管。哪天 Artideck 在开机后自己为订阅拉起 watcher，并在线程结束时退订，这个常驻进程就可以卸掉。
 
 ## 升级 Artideck 之后

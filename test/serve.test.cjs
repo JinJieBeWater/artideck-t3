@@ -100,7 +100,7 @@ function setup(t, script = FAKE_WATCHER) {
     );
   const socketPath = path.join(dir, "hub.sock");
   const hub = fakeHub(socketPath);
-  const env = { ...process.env, RYUGI_HUB_SOCKET: socketPath, RYUGI_SERVER_HOME: home, RYUGI_HOSTS_CONFIG: config, RYUGI_HOOK_BIN: watcher, T3CODE_CLI_PATH: t3, T3CODE_HOME: dir };
+  const env = { ...process.env, PLUGIN_DATA: "", XDG_CACHE_HOME: path.join(dir, "cache"), RYUGI_HUB_SOCKET: socketPath, RYUGI_SERVER_HOME: home, RYUGI_HOSTS_CONFIG: config, RYUGI_HOOK_BIN: watcher, T3CODE_CLI_PATH: t3, T3CODE_HOME: dir };
   t.after(() => {
     hub.server.close();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -313,4 +313,27 @@ test("moves each session onto the new watcher binary once Artideck is upgraded",
   const message = await stopped;
   assert.deepEqual([message.host, message.session], ["t3", "thread-1"]);
   await upgraded;
+});
+
+test("stops an agent-started watcher whose subscription Artideck has dropped", async (t) => {
+  const { dir, env, hub, subscribe } = setup(t);
+  const workers = path.join(dir, "cache/ryugi/cmd-comment-watch/workers/t3");
+  fs.mkdirSync(workers, { recursive: true });
+  const write = (session, pid) => {
+    const file = path.join(workers, `${encodeURIComponent(session)}.json`);
+    fs.writeFileSync(file, JSON.stringify({ pid, host: "t3", session }));
+    const old = new Date(Date.now() - 5 * 60000);
+    fs.utimesSync(file, old, old);
+  };
+  write("dropped", process.pid);
+  write("thread-1", process.pid);
+  write("dead", 2 ** 22 + 1);
+  subscribe([T3]);
+  const stops = [];
+  hub.on("cmd-stop", (_, message) => stops.push(message.session));
+  const server = serve({ env });
+  t.after(() => server.close());
+  await until(() => stops.includes("dropped"));
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.deepEqual(stops, ["dropped"]);
 });

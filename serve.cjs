@@ -15,6 +15,8 @@ const MAX_RESPAWN_MS = 60000;
 const SETTLED_MS = 10000;
 // How long a T3 thread's live-or-ended verdict holds before serve asks again; a reopened thread comes back after it.
 const CHECK_MS = 10 * 60000;
+// A worker file younger than this may belong to an `adeck start` that has not written its subscription yet.
+const ORPHAN_MS = 60000;
 
 const readJson = (file) => {
   try {
@@ -66,6 +68,7 @@ function serve({ env = process.env, log = defaultLog, respawnMs = RESPAWN_MS, ma
   const home = env.HOME || os.homedir();
   const serverHome = env.RYUGI_SERVER_HOME || path.join(home, ".artideck/server");
   const subscriptionsFile = path.join(serverHome, "agent-subscriptions.json");
+  const workersDir = path.join(env.PLUGIN_DATA || path.join(env.XDG_CACHE_HOME || path.join(home, ".cache"), "ryugi"), "cmd-comment-watch/workers");
   const hostsFile = env.RYUGI_HOSTS_CONFIG || path.join(env.XDG_CONFIG_HOME || path.join(home, ".config"), "ryugi/config.json");
   const watchers = new Map();
   let closed = false;
@@ -148,6 +151,29 @@ function serve({ env = process.env, log = defaultLog, respawnMs = RESPAWN_MS, ma
     watcher.child?.kill();
   }
 
+  // Artideck drops a subscription without ending the watcher `adeck start` spawned for it, which then runs until reboot.
+  const swept = new Set();
+  function sweep(hosts, subscriptions) {
+    for (const host of Object.keys(hosts)) {
+      const dir = path.join(workersDir, host);
+      for (const name of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
+        const file = path.join(dir, name);
+        const worker = readJson(file);
+        const key = `${host}:${worker?.session}`;
+        if (typeof worker?.session !== "string" || key in subscriptions || swept.has(`${key} ${worker.pid}`)) continue;
+        try {
+          if (Date.now() - fs.statSync(file).mtimeMs < ORPHAN_MS) continue;
+          process.kill(worker.pid, 0);
+        } catch {
+          continue;
+        }
+        swept.add(`${key} ${worker.pid}`);
+        log("watcher", key, "has no subscription; stopping it");
+        stopAgentWatcher(key);
+      }
+    }
+  }
+
   function sync() {
     const hosts = readJson(hostsFile)?.hosts || {};
     const wanted = new Map();
@@ -164,6 +190,7 @@ function serve({ env = process.env, log = defaultLog, respawnMs = RESPAWN_MS, ma
       wanted.set(key, { project, config: JSON.stringify(host) });
     }
     for (const key of verdicts.keys()) if (!(key in subscriptions)) verdicts.delete(key);
+    sweep(hosts, subscriptions);
     let bin = null;
     try {
       bin = hook(env).bin;
