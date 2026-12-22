@@ -23,7 +23,18 @@
 
 2. 运行 `./launchd.sh`，装上常驻进程。卸载用 `./launchd.sh uninstall`。
 
-配置一分钟内生效，T3 和 provider 都不用重启。T3 给 Claude、Codex、Pi 和 Antigravity 线程都设了 `T3CODE_THREAD_ID`，四种 provider 走同一条路。T3 的终端里没有这个变量，在那里跑 `adeck start` 仍按原生宿主处理。
+配置一分钟内生效，T3 和 provider 都不用重启。T3 给 Claude、Codex、Pi 和 Antigravity 线程都设了 `T3CODE_THREAD_ID`，四种 provider 走同一条路。
+
+T3 也给自己的终端设了 `T3CODE_THREAD_ID`，用来把终端里 dev server 的端口归到线程。在那里手动启动的 agent 会被当成 T3 线程，反馈也送到那个线程。要让这些 agent 按原生宿主处理，在 `~/.zshrc` 里加：
+
+```zsh
+if [[ $TERM_PROGRAM == t3code ]]; then
+  for c in claude codex pi agy; do
+    functions[$c]="env -u T3CODE_THREAD_ID $c \"\$@\""
+  done
+  unset c
+fi
+```
 
 `timeoutMs` 要大于 30 秒。`deliver.cjs` 最多调用三次 `t3`，每次最多等 10 秒。Artideck 默认 15 秒就杀掉命令再投一次，已经送达的反馈会重复出现。
 

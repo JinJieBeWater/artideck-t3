@@ -51,7 +51,7 @@ The most common defect is a change that works on the path you tested and is miss
 
 This project's surfaces:
 
-- **Providers.** T3 sets `T3CODE_THREAD_ID` for Claude, Codex, Pi, and Antigravity threads, so all four reach this project. T3 terminals lack it, and `adeck start` there subscribes under the native host.
+- **Providers.** T3 sets `T3CODE_THREAD_ID` for Claude, Codex, Pi, and Antigravity threads, so all four reach this project. T3 terminals carry it too, so an agent started by hand there counts as that T3 thread unless the `~/.zshrc` wrapper in the README removes the variable.
 - **Watcher owners.** A session's Artideck watcher may come from serve or from `adeck start` in the agent's shell. Both run `deliver.cjs`, so a change to it reaches both; a change to `serve.cjs` reaches only the watchers serve starts, except `cmd-stop` for ended threads, which ends whichever watcher holds the session.
 - **Artideck installs.** serve takes the watcher binary from `~/.artideck/hook/<version>/` for the newest plugin under `~/.local/share/ryugi/install/plugins/`. The Claude Code plugin is a separate copy under `~/.claude/plugins/cache/ryugi-dev/adeck/`; check its version with `claude plugin list` after an upgrade.
 
