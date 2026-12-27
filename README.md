@@ -66,11 +66,11 @@ serve.cjs 依赖 Artideck 的内部实现，Artideck 升级后可能失效。升
 
 ## 升级 Artideck 之后
 
-serve 用的 watcher 取自 `adeck update` 管理的插件（`~/.local/share/ryugi/install/plugins/`），和 Claude Code 插件（`adeck@ryugi-dev`）是两份。升级后用 `adeck doctor` 核对两边的版本。
+serve 用的 watcher 取自 `adeck update` 管理的插件（`~/.local/share/ryugi/install/plugins/`），按插件版本找 `~/.artideck/hook/<版本>/adeck-hook`。Artideck 2.3 起每天在空闲时自动升级，CLI、hook 和各宿主插件一起换。
 
-正在运行的 watcher 不会自己换成新版本。serve 每分钟检查一次插件版本，发现变了就结束每个订阅的 watcher（包括 `adeck start` 拉起的那个），再用新版重新起，一分钟左右完成，不用重启 serve。
+正在运行的 watcher 不会自己换成新版本。serve 每分钟检查一次插件版本，发现变了就结束每个订阅的 watcher（包括 `adeck start` 拉起的那个），再用新版重新起，一分钟左右完成，不用重启 serve。`ps` 里 watcher 的进程名带的版本号（如 `Artideck watch-comments (2.3.11)`）不一定是实际版本，要用 `lsof -p <pid>` 看它跑的是哪个 `adeck-hook`。
 
-从 Ryugi 时代的版本升级时（实测 1.108.7），旧更新器装不上新包，要用 `npx artideck install --mode full --harness <原来的 harness>` 重装一次。升级前启动的旧 watcher 还在 `~/.ryugi` 里找 hub，却一直占着会话；结束它们后，serve 一分钟内接管。
+从 Ryugi 时代的版本升级时（实测 1.108.7），旧更新器装不上新包，要用 `npx artideck install --mode <原来的模式> --harness <原来的 harness>` 重装一次。升级前启动的旧 watcher 还在 `~/.ryugi` 里找 hub，却一直占着会话；结束它们后，serve 一分钟内接管。
 
 ## 开发
 
