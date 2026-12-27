@@ -287,13 +287,26 @@ test("leaves a PATH that already finds node as it is, so the watcher resolves no
   assert.equal((await hello).path, `${bin}:/usr/bin:/bin`);
 });
 
+test("finds the watcher through a Claude Code-only install under ~/.claude/skills", async (t) => {
+  const { dir, env, hub, store, subscribe } = installed(t);
+  const skills = path.join(env.HOME, ".claude/skills");
+  fs.mkdirSync(skills, { recursive: true });
+  fs.renameSync(path.join(dir, "install/plugins/codex/plugin"), path.join(skills, "adeck-lite"));
+  const hello = helloFrom(hub, T3);
+  const server = serve({ env });
+  t.after(() => server.close());
+  subscribe([T3], path.join(store, "server"));
+  await hello;
+});
+
 test("puts its own node on a PATH that has none, as under launchd's default PATH", async (t) => {
   const { env, hub, store, subscribe } = installed(t);
   const hello = helloFrom(hub, T3);
-  const server = serve({ env: { ...env, PATH: "/usr/bin:/bin" } });
+  // Not /usr/bin: Linux distributions install node there.
+  const server = serve({ env: { ...env, PATH: "/nonexistent/bin" } });
   t.after(() => server.close());
   subscribe([T3], path.join(store, "server"));
-  assert.equal((await hello).path, `${path.dirname(process.execPath)}:/usr/bin:/bin`);
+  assert.equal((await hello).path, `${path.dirname(process.execPath)}:/nonexistent/bin`);
 });
 
 test("moves each session onto the new watcher binary once Artideck is upgraded", async (t) => {

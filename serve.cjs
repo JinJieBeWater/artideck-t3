@@ -38,14 +38,18 @@ function hook(env) {
   if (env.RYUGI_HOOK_BIN) return { bin: env.RYUGI_HOOK_BIN, env };
   const home = env.HOME || os.homedir();
   const plugins = path.join(env.RYUGI_INSTALL_ROOT || path.join(home, ".local/share/ryugi/install"), "plugins");
+  // Artideck 2.x installs Claude Code's plugin under ~/.claude/skills instead of the managed plugins directory.
+  const roots = [
+    ...(fs.existsSync(plugins) ? fs.readdirSync(plugins) : []).map((name) => path.join(plugins, name, "plugin")),
+    ...["adeck", "adeck-lite"].map((name) => path.join(home, ".claude/skills", name)),
+  ];
   let best = null;
-  for (const name of fs.existsSync(plugins) ? fs.readdirSync(plugins) : []) {
-    const root = path.join(plugins, name, "plugin");
+  for (const root of roots) {
     const version = readJson(path.join(root, "package.json"))?.version;
     if (version && fs.existsSync(path.join(root, "skills/artifacts/app/ryugi.cjs")) && (!best || newer(version, best.version)))
       best = { root, version };
   }
-  if (!best) throw Error(`No Artideck plugin under ${plugins}`);
+  if (!best) throw Error(`No Artideck plugin under ${plugins} or ~/.claude/skills`);
   // Releases up to 1.116.0 name the binary ryugi-hook.
   const dir = path.join(home, ".artideck/hook", best.version);
   const bin = ["adeck-hook", "ryugi-hook"].map((name) => path.join(dir, name)).find((file) => fs.existsSync(file)) || path.join(dir, "adeck-hook");
