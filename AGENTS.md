@@ -53,7 +53,7 @@ This project's surfaces:
 
 - **Providers.** T3 sets `T3CODE_THREAD_ID` for Claude, Codex, Pi, and Antigravity threads, so all four reach this project. T3 terminals carry it too, so an agent started by hand there counts as that T3 thread unless the `~/.zshrc` wrapper in the README removes the variable.
 - **Watcher owners.** A session's Artideck watcher may come from serve or from `adeck start` in the agent's shell. Both run `deliver.cjs`, so a change to it reaches both; a change to `serve.cjs` reaches only the watchers serve starts, except `cmd-stop` for ended threads, which ends whichever watcher holds the session.
-- **Artideck installs.** serve takes the watcher binary from `~/.artideck/hook/<version>/` for the newest plugin under `~/.local/share/ryugi/install/plugins/` or, for a Claude Code-only install, `~/.claude/skills/adeck` or `adeck-lite` (Artideck 2.x). Artideck 2.3+ upgrades itself daily while idle.
+- **Artideck installs.** serve takes the watcher binary from `~/.artideck/hook/<version>/` for the newest plugin under `~/.local/share/ryugi/install/plugins/` or, for a Claude Code-only install, `~/.claude/skills/adeck` or `adeck-lite` (Artideck 2.x). Artideck 2.3+ upgrades itself daily while idle. A watcher's process title can name an older version than the binary it runs; check with `lsof -p <pid>`.
 
 ## Dev servers
 
@@ -65,7 +65,7 @@ The launchd job `dev.artideck-t3.serve`, installed by `./launchd.sh` (on Linux t
 
 ## Verifying
 
-`npm test` runs the whole suite in about six seconds; run one file with `node --test test/serve.test.cjs`. The serve tests use a fake watcher and a fake hub. A broken restart makes a serve test hang, not fail. Run the suite in the background, capture its PID, and kill that PID if it is still running after 40 seconds.
+`npm test` runs the whole suite in about six seconds; run one file with `node --test test/serve.test.cjs`. On Linux: `docker run --rm -v "$PWD":/src:ro node:22 sh -c 'cp -r /src /app && cd /app && npm test'`. The serve tests use a fake watcher and a fake hub. A broken restart makes a serve test hang, not fail. Run the suite in the background, capture its PID, and kill that PID if it is still running after 40 seconds.
 
 - Test behavior that can break, such as orchestration, protocol translation, auth and permission guards, persistence and migrations, external-format parsing, race fixes, and the logic a bug fix changed. Leave out tests for what types already guarantee, trivial logic, copy text, smoke runs, mock-call mirrors, callback wiring, and props rendered to static markup.
 - Extend before you add. When an existing test or table covers the behavior, add a row or an assertion there. Write a new test only when no case fits.
@@ -110,12 +110,16 @@ Most code changes do not need an internal documentation change. Agents can read 
 
 serve depends on four Artideck internals, none of them a public API: the subscriptions file format, read only in `sync()`; the stdin contract of `adeck-hook watch cmd` and `adeck-hook cmd-stop`; the one-watcher-per-session worker file; and the binary location with the two variables the watcher needs from serve, `RYUGI_PLUGIN_ROOT` and a `PATH` that has `node`, all in `hook()`. An Artideck upgrade can break any of them.
 
+`launchd.sh` and `systemd.sh` record the `PATH` of the shell that runs them. Artideck replaces a hub started from a different `node` path, so a watcher that found another `node` would keep restarting the hub under the user's agent sessions.
+
+`deliver.cjs` runs the T3 CLI from `T3CODE_CLI_PATH`, by default `~/.t3/bin/t3`, the desktop app's CLI. When its version differs from the running T3 server it refuses to open the database and prints `ServerOwnsDatabaseError` on stdout, so failures report stdout when stderr is empty.
+
 ## Taste
 
 - Default to no comment. Write one only for a constraint, an external quirk, or an invariant the code can't show, in one line where you can and four at most. Don't restate names or signatures, narrate steps, record history, or explain the fix you just made; the PR carries that.
 - If a rule here fights the task in front of you, say so loudly and get a human sign-off before breaking it.
 - Plain CommonJS, no dependencies, no build step. Let Artideck's own watcher do everything that speaks the hub protocol; serve only decides which watchers should be running.
-- `deliver.cjs` is the lasting part. serve and `launchd.sh` exist only because Artideck restarts no watcher after a reboot and an agent-started watcher outlives its thread. Once Artideck does both itself, delete `serve.cjs`, `launchd.sh`, their tests, and the README section about them.
+- `deliver.cjs` is the lasting part. serve and `launchd.sh` exist only because Artideck restarts no watcher after a reboot and an agent-started watcher outlives its thread. Once Artideck does both itself, delete `serve.cjs`, `launchd.sh`, `systemd.sh`, their tests, and the README's install step for them.
 
 ## Additional tips
 
