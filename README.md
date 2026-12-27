@@ -62,7 +62,11 @@ serve.cjs 为每个自定义宿主的订阅运行一个 Artideck 自己的 watch
 
 订阅被 Artideck 删掉后，`adeck start` 拉起的那个 watcher 不会跟着退出，会一直跑到重启电脑（实测有的跑了 5 天，还用着旧版 hook）。serve 每次同步时会检查 `~/.cache/ryugi/cmd-comment-watch/workers/<宿主>/` 下的 worker 文件，把没有对应订阅、且存在超过一分钟的那些用 `cmd-stop` 结束掉。
 
-serve.cjs 依赖 Artideck 的内部实现，Artideck 升级后可能失效。升级后看一眼 `~/Library/Logs/artideck-t3.log`，watcher 反复重启就是出了问题。重试间隔退到 60 秒后，日志只再记一行，结尾是 `(quiet until it stays up)`，之后 serve 每分钟静默重试。这通常说明这个会话由另一个仍在运行的 watcher 持有，比如线程里 `adeck start` 拉起的那个。它退出后，serve 下一次重试就会接管。哪天 Artideck 在开机后自己为订阅拉起 watcher，并在线程结束时退订，这个常驻进程就可以卸掉。
+serve.cjs 依赖 Artideck 的内部实现，Artideck 升级后可能失效。升级后看一眼 `~/Library/Logs/artideck-t3.log`，watcher 反复重启就是出了问题。
+
+会话被线程里 `adeck start` 拉起的 watcher 占着时，serve 不再反复拉起自己的：它读 Artideck 的 worker 文件，记录的 PID 还活着、且跑的是当前的宿主命令，就记一行 `is held by agent-started watcher <pid>`，每 2 秒查一次那个 PID，它退出后立刻接管。占着的 watcher 跑的是旧命令时照样拉起，让 Artideck 用新命令替换它。没人占着却连续 8 次一启动就退出，说明 watcher 本身坏了（比如 Artideck 升级后不兼容），serve 记一行 `giving up` 后停手，等宿主配置变了、Artideck 升级或 serve 重启再试。
+
+哪天 Artideck 在开机后自己为订阅拉起 watcher，并在线程结束时退订，这个常驻进程就可以卸掉。
 
 ## 升级 Artideck 之后
 

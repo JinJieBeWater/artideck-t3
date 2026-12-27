@@ -17,6 +17,9 @@ const SETTLED_MS = 10000;
 const CHECK_MS = 10 * 60000;
 // A worker file younger than this may belong to an `adeck start` that has not written its subscription yet.
 const ORPHAN_MS = 60000;
+// Quick exits in a row, with nothing holding the session, after which serve stops restarting a watcher.
+const GIVE_UP_AFTER = 8;
+const HELD_POLL_MS = 2000;
 
 const readJson = (file) => {
   try {
@@ -68,7 +71,7 @@ function hook(env) {
   return { bin, env: { ...env, PATH, RYUGI_PLUGIN_ROOT: best.root } };
 }
 
-function serve({ env = process.env, log = defaultLog, respawnMs = RESPAWN_MS, maxRespawnMs = MAX_RESPAWN_MS, checkMs = CHECK_MS } = {}) {
+function serve({ env = process.env, log = defaultLog, respawnMs = RESPAWN_MS, maxRespawnMs = MAX_RESPAWN_MS, checkMs = CHECK_MS, heldPollMs = HELD_POLL_MS } = {}) {
   const home = env.HOME || os.homedir();
   const serverHome = env.RYUGI_SERVER_HOME || path.join(home, ".artideck/server");
   const subscriptionsFile = path.join(serverHome, "agent-subscriptions.json");
@@ -121,7 +124,38 @@ function serve({ env = process.env, log = defaultLog, respawnMs = RESPAWN_MS, ma
     watcher.timer = setTimeout(() => start(key, watcher), watcher.delay);
   }
 
+  // The live watcher `adeck start` spawned for this session, from Artideck's worker file. One running an older host
+  // command does not count: Artideck lets a watcher with the current command replace it.
+  function holder(key, config) {
+    const at = key.indexOf(":");
+    const worker = readJson(path.join(workersDir, key.slice(0, at), `${encodeURIComponent(key.slice(at + 1))}.json`));
+    if (!Number.isInteger(worker?.pid)) return null;
+    try {
+      process.kill(worker.pid, 0);
+    } catch (error) {
+      if (error.code !== "EPERM") return null;
+    }
+    let ran = {};
+    try {
+      ran = JSON.parse(worker.commandKey) || {};
+    } catch {}
+    const host = JSON.parse(config);
+    return Object.keys(ran).every((field) => JSON.stringify(ran[field]) === JSON.stringify(host[field])) ? worker.pid : null;
+  }
+
   function start(key, watcher) {
+    watcher.timer = null;
+    if (watcher.gaveUp) return;
+    // Checking the holder's pid every few seconds takes the session over soon after it exits. A second directory
+    // watch would not: macOS feeds every directory watch through one FSEvents stream that drops events as one joins.
+    const pid = holder(key, watcher.config);
+    if (pid) {
+      if (watcher.heldBy !== pid) log("watcher", key, `is held by agent-started watcher ${pid}; waiting for it to exit`);
+      Object.assign(watcher, { heldBy: pid, delay: respawnMs, quick: 0 });
+      watcher.timer = setTimeout(() => start(key, watcher), heldPollMs);
+      return;
+    }
+    watcher.heldBy = null;
     const at = key.indexOf(":");
     let child;
     try {
@@ -140,8 +174,14 @@ function serve({ env = process.env, log = defaultLog, respawnMs = RESPAWN_MS, ma
     child.once("close", (code, signal) => {
       watcher.child = null;
       if (closed || watchers.get(key) !== watcher) return;
+      const settled = Date.now() - startedAt >= SETTLED_MS;
+      watcher.quick = settled ? 0 : watcher.quick + 1;
+      if (watcher.quick >= GIVE_UP_AFTER) {
+        watcher.gaveUp = true;
+        return log("watcher", key, "keeps exiting at once with nothing holding its session; giving up until its host config or Artideck changes, or serve restarts");
+      }
       const capped = watcher.delay === maxRespawnMs;
-      restart(key, watcher, Date.now() - startedAt >= SETTLED_MS);
+      restart(key, watcher, settled);
       if (watcher.delay !== maxRespawnMs) return log("watcher", key, "exited", signal || code, "restarting in", `${watcher.delay}ms`);
       // At the cap this is usually a session another live watcher holds; one line is enough.
       if (!capped) log("watcher", key, "exited", signal || code, "restarting in", `${watcher.delay}ms (quiet until it stays up)`);
@@ -211,7 +251,7 @@ function serve({ env = process.env, log = defaultLog, respawnMs = RESPAWN_MS, ma
     }
     for (const [key, { project, config }] of wanted) {
       if (watchers.has(key)) continue;
-      const watcher = { project, config, child: null, timer: null, delay: respawnMs };
+      const watcher = { project, config, child: null, timer: null, delay: respawnMs, quick: 0, heldBy: null, gaveUp: false };
       watchers.set(key, watcher);
       start(key, watcher);
     }

@@ -6,6 +6,7 @@ const { once, EventEmitter } = require("node:events");
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const { serve } = require("../serve.cjs");
+const { spawn } = require("node:child_process");
 
 const T3 = "t3:thread-1";
 
@@ -349,4 +350,61 @@ test("stops an agent-started watcher whose subscription Artideck has dropped", a
   await until(() => stops.includes("dropped"));
   await new Promise((resolve) => setTimeout(resolve, 200));
   assert.deepEqual(stops, ["dropped"]);
+});
+
+// The worker file Artideck keeps for the watcher `adeck start` spawned, held by a live stand-in process.
+function agentWatcher(t, dir, command) {
+  const workers = path.join(dir, "cache/ryugi/cmd-comment-watch/workers/t3");
+  fs.mkdirSync(workers, { recursive: true });
+  const holder = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore" });
+  const file = path.join(workers, "thread-1.json");
+  fs.writeFileSync(file, JSON.stringify({ pid: holder.pid, host: "t3", session: "thread-1", commandKey: JSON.stringify({ command: [command] }) }));
+  const exit = () => {
+    holder.kill();
+    fs.rmSync(file, { force: true });
+  };
+  t.after(exit);
+  return exit;
+}
+
+// A log sink for serve that resolves `seen` on the first line containing `text`.
+function logUntil(text) {
+  let resolve;
+  const seen = new Promise((r) => (resolve = r));
+  return { seen, log: (...parts) => parts.join(" ").includes(text) && resolve() };
+}
+
+test("waits while an agent-started watcher holds the session and takes over as soon as it exits", async (t) => {
+  const { dir, env, hub, subscribe } = setup(t);
+  const exit = agentWatcher(t, dir, "/bin/true");
+  subscribe([T3]);
+  const { seen, log } = logUntil("is held by agent-started watcher");
+  const server = serve({ env, log, heldPollMs: 10 });
+  t.after(() => server.close());
+  await seen;
+  assert.deepEqual(hub.hellos, []);
+  const hello = helloFrom(hub, T3);
+  exit();
+  await hello;
+});
+
+test("starts its own watcher when the agent-started one runs an older host command", async (t) => {
+  const { dir, env, hub, subscribe } = setup(t);
+  agentWatcher(t, dir, "/bin/echo");
+  subscribe([T3]);
+  const hello = helloFrom(hub, T3);
+  const server = serve({ env, log: () => {} });
+  t.after(() => server.close());
+  await hello;
+});
+
+test("gives up on a watcher that keeps exiting at once while nothing holds its session", async (t) => {
+  const { env, hub, subscribe } = setup(t, QUITTING_WATCHER);
+  subscribe([T3]);
+  const { seen, log } = logUntil("giving up");
+  const eighth = new Promise((resolve) => hub.on("hello", () => hub.hellos.length === 8 && resolve()));
+  const server = serve({ env, log, respawnMs: 1, maxRespawnMs: 4 });
+  t.after(() => server.close());
+  await Promise.all([seen, eighth]);
+  assert.equal(hub.hellos.length, 8);
 });
