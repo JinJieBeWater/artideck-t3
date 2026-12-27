@@ -24,8 +24,13 @@ const failure = (e) => String(e.stderr || e.stdout || e.message);
 const payload = JSON.parse(fs.readFileSync(0, "utf8"));
 const { session, wakeMessage } = payload;
 // Diagnostic: keeps what Artideck sent, to learn whether an event names who submitted it. Never fails a delivery.
-const log = process.env.ARTIDECK_T3_EVENT_LOG || path.join(os.homedir(), "Library/Logs/artideck-t3-events.jsonl");
+const log =
+  process.env.ARTIDECK_T3_EVENT_LOG ||
+  (process.platform === "darwin"
+    ? path.join(os.homedir(), "Library/Logs/artideck-t3-events.jsonl")
+    : path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), ".local/state"), "artideck-t3/events.jsonl"));
 try {
+  fs.mkdirSync(path.dirname(log), { recursive: true });
   fs.appendFileSync(log, JSON.stringify({ at: new Date().toISOString(), ...payload }) + "\n", { mode: 0o600 });
 } catch {}
 // Thread state, or null when T3 no longer has the thread; any other failure is left to Artideck's retry.

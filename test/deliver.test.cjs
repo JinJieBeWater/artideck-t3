@@ -79,6 +79,15 @@ for (const delivery of ["started", "queued", "steered", "restarted"])
     assert.deepEqual(r.logged[0].event, { type: "ryugi-choices", artifact: "artboard/layout", submit: "s1" });
   });
 
+test("keeps the event log in the platform's log directory by default, creating it", (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "artideck-t3-home-"));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const r = run(t, { threads: { [THREAD]: {} } }, { HOME: home, XDG_STATE_HOME: "", ARTIDECK_T3_EVENT_LOG: "" });
+  assert.equal(r.status, 0, r.stderr);
+  const log = process.platform === "darwin" ? "Library/Logs/artideck-t3-events.jsonl" : ".local/state/artideck-t3/events.jsonl";
+  assert.ok(fs.existsSync(path.join(home, log)));
+});
+
 test("an event log that cannot be written does not stop the delivery", (t) => {
   const r = run(t, { threads: { [THREAD]: {} } }, { ARTIDECK_T3_EVENT_LOG: "/nonexistent/dir/events.jsonl" });
   assert.equal(r.status, 0, r.stderr);

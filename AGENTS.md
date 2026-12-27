@@ -1,6 +1,6 @@
 # artideck-t3
 
-artideck-t3 is the Artideck custom host for T3 Code. It delivers artifact feedback to the T3 thread that subscribed to it. One maintainer runs it on macOS.
+artideck-t3 is the Artideck custom host for T3 Code. It delivers artifact feedback to the T3 thread that subscribed to it. One maintainer runs it on macOS; Linux runs serve through `./systemd.sh` and is tested only in Docker.
 
 ## What we never compromise on
 
@@ -57,7 +57,7 @@ This project's surfaces:
 
 ## Dev servers
 
-The launchd job `dev.artideck-t3.serve`, installed by `./launchd.sh`, is the one process meant to outlive a session; the maintainer asked for it. Its watchers keep the binary they started with; after an Artideck upgrade, a watcher picks up the new binary the next time serve starts it.
+The launchd job `dev.artideck-t3.serve`, installed by `./launchd.sh` (on Linux the systemd user service from `./systemd.sh`), is the one process meant to outlive a session; the maintainer asked for it. Its watchers keep the binary they started with; after an Artideck upgrade, a watcher picks up the new binary the next time serve starts it.
 
 - Stop what you started, by the PID you tracked. See "Killing by pattern".
 - Run dev servers and builds from your own shell so they end with your session. Do not detach them with `systemd-run`, `nohup`, `setsid`, or `tmux` unless the user asks for one that outlives the session. Detached servers ran for weeks and filled RAM and swap.

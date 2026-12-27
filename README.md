@@ -2,7 +2,7 @@
 
 把 Artideck 产物上的反馈送回 T3 Code 线程。人在 Artideck 查看器里留评论、提交一轮选项或回答问题后，运行过 `adeck start` 的那个 T3 线程会收到一条唤醒消息。
 
-需要 macOS、Node.js 22+、Artideck 1.115.1+（数据目录是 `~/.artideck`）和 T3 Code。
+需要 macOS 或带 systemd 的 Linux、Node.js 22+、Artideck 1.115.1+（数据目录是 `~/.artideck`）和 T3 Code。Linux 支持来自社区反馈，维护者只在 Docker 里跑过测试。
 
 ## 安装
 
@@ -21,7 +21,7 @@
    }
    ```
 
-2. 运行 `./launchd.sh`，装上常驻进程。卸载用 `./launchd.sh uninstall`。
+2. 装上常驻进程：macOS 运行 `./launchd.sh`，Linux 运行 `./systemd.sh`。卸载时加 `uninstall`。
 
 配置一分钟内生效，T3 和 provider 都不用重启。T3 给 Claude、Codex、Pi 和 Antigravity 线程都设了 `T3CODE_THREAD_ID`，四种 provider 走同一条路。
 
@@ -52,7 +52,9 @@ T3 CLI 的路径取 `T3CODE_CLI_PATH`，数据目录取 `T3CODE_HOME`，默认�
 
 `./launchd.sh` 装的是 launchd 任务 `dev.artideck-t3.serve`，它运行 [serve.cjs](serve.cjs)。任务开机启动，退出后自动拉起，日志在 `~/Library/Logs/artideck-t3.log`。
 
-`launchd.sh` 把运行它的 shell 的 `PATH` 写进任务，watcher 和 agent 会话用同一套方式找 `node`（比如 mise shims），升级 node 或项目各用各的版本时都不用重装。Artideck 发现启动 hub 的 node 路径和正在运行的 hub 不同就会替换 hub；watcher 要是用别的 node，就会和 agent 会话轮流重启 hub，打开的页面跟着断开。所以要在平时开 agent 的那个终端里运行 `./launchd.sh`，改了 shell 的 `PATH` 之后重新运行一次。
+`./systemd.sh` 装的是 systemd 用户服务 `artideck-t3.service`，行为相同，日志用 `journalctl --user -u artideck-t3` 看，投递日志在 `~/.local/state/artideck-t3/events.jsonl`。用户服务随登录会话启停，没有桌面会话的机器要先 `loginctl enable-linger`。
+
+`launchd.sh` 把运行它的 shell 的 `PATH` 写进任务，watcher 和 agent 会话用同一套方式找 `node`（比如 mise shims），升级 node 或项目各用各的版本时都不用重装。Artideck 发现启动 hub 的 node 路径和正在运行的 hub 不同就会替换 hub；watcher 要是用别的 node，就会和 agent 会话轮流重启 hub，打开的页面跟着断开。所以要在平时开 agent 的那个终端里运行 `./launchd.sh`（Linux 是 `./systemd.sh`），改了 shell 的 `PATH` 之后重新运行一次。
 
 Artideck 自己的做法是让 `adeck start` 为每个会话拉起一个脱离 agent 进程树的 watcher，由它持有 hub 连接。Claude CLI 退出后它还活着（Artideck 1.123.0 实测），但重启电脑后就没了，Artideck 也不会再拉起它。没有连接，反馈就一直留在 hub 里。
 
@@ -78,4 +80,4 @@ serve 用的 watcher 取自 `adeck update` 管理的插件（`~/.local/share/ryu
 
 ## 开发
 
-运行 `npm test`。测试用假的 T3 CLI、hub 和 watcher，不碰本机的 Artideck 和 T3。
+运行 `npm test`。测试用假的 T3 CLI、hub 和 watcher，不碰本机的 Artideck 和 T3。在 Linux 上跑一遍：`docker run --rm -v "$PWD":/src:ro node:22 sh -c 'cp -r /src /app && cd /app && npm test'`。
