@@ -23,7 +23,7 @@ function ended(env, session) {
   const { t3, base } = cli(env);
   return new Promise((resolve) =>
     execFile(t3, showArgs(base, session, 1), { env, timeout: 10000, killSignal: "SIGKILL", maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
-      if (error) return resolve(GONE.test(String(stderr || error.message)) ? true : null);
+      if (error) return resolve(GONE.test(String(stderr || stdout || error.message)) ? true : null);
       try {
         resolve(over(JSON.parse(stdout).thread));
       } catch {

@@ -19,6 +19,10 @@ const stdin = args.at(-1) === "-" ? fs.readFileSync(0, "utf8") : null;
 fs.appendFileSync(path.join(dir, "calls.jsonl"), JSON.stringify({ args, stdin }) + "\\n");
 const id = args.at(args[1] === "send" ? -2 : -1);
 const thread = state.threads[id];
+if (state.cli === "wrong-version") {
+  console.log("ServerOwnsDatabaseError: Another T3 Code process owns the database");
+  process.exit(1);
+}
 if (!thread) {
   process.stderr.write("Thread " + id + " is no longer available.\\n");
   process.exit(1);
@@ -103,4 +107,12 @@ test("a failed send exits non-zero so Artideck retries it", (t) => {
   assert.notEqual(r.status, 0);
   assert.notEqual(r.status, 10);
   assert.match(r.stderr, /server unavailable/);
+});
+
+// A T3 CLI that does not match the running server prints why on stdout, not stderr.
+test("a T3 CLI that refuses to run reports its stdout", (t) => {
+  const r = run(t, { threads: { [THREAD]: {} }, cli: "wrong-version" });
+  assert.notEqual(r.status, 0);
+  assert.notEqual(r.status, 10);
+  assert.match(r.stderr, /ServerOwnsDatabaseError/);
 });

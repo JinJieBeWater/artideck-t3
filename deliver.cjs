@@ -19,7 +19,7 @@ const call = (op, args, input) =>
       maxBuffer: 16 * 1024 * 1024,
     }),
   );
-const failure = (e) => String(e.stderr || e.message);
+const failure = (e) => String(e.stderr || e.stdout || e.message);
 
 const payload = JSON.parse(fs.readFileSync(0, "utf8"));
 const { session, wakeMessage } = payload;

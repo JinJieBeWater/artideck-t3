@@ -46,7 +46,7 @@ Artideck 每有一条反馈就运行一次 [deliver.cjs](deliver.cjs)，stdin �
 - 线程已归档、已收尾（settled）或已删除时，退出 10，Artideck 随即退订。
 - 发送失败时，先看线程最新一条用户消息。它就是这条反馈，说明发送其实成功了，按送达处理；否则退出 1，由 Artideck 退避重试。
 
-T3 CLI 的路径取 `T3CODE_CLI_PATH`，数据目录取 `T3CODE_HOME`，默认是 `~/.t3`。
+T3 CLI 的路径取 `T3CODE_CLI_PATH`，数据目录取 `T3CODE_HOME`，默认是 `~/.t3`。默认的 `~/.t3/bin/t3` 跑的是桌面版自带的 CLI，它和正在运行的 T3 server 版本不一致时会拒绝打开数据库（`ServerOwnsDatabaseError`），投递就一直失败。这时把 `T3CODE_CLI_PATH` 指向和 server 同版本的 CLI，比如在宿主配置里写 `"command": ["/usr/bin/env", "T3CODE_CLI_PATH=<同版本的 t3>", "<path>/artideck-t3"]`。
 
 ## 常驻进程
 
@@ -66,7 +66,7 @@ serve.cjs 依赖 Artideck 的内部实现，Artideck 升级后可能失效。升
 
 ## 升级 Artideck 之后
 
-serve 用的 watcher 取自 `adeck update` 管理的插件（`~/.local/share/ryugi/install/plugins/`），按插件版本找 `~/.artideck/hook/<版本>/adeck-hook`。Artideck 2.3 起每天在空闲时自动升级，CLI、hook 和各宿主插件一起换。
+serve 用的 watcher 取自 `adeck update` 管理的插件（`~/.local/share/ryugi/install/plugins/`；只装了 Claude Code 时是 `~/.claude/skills/adeck` 或 `adeck-lite`），按插件版本找 `~/.artideck/hook/<版本>/adeck-hook`。Artideck 2.3 起每天在空闲时自动升级，CLI、hook 和各宿主插件一起换。
 
 正在运行的 watcher 不会自己换成新版本。serve 每分钟检查一次插件版本，发现变了就结束每个订阅的 watcher（包括 `adeck start` 拉起的那个），再用新版重新起，一分钟左右完成，不用重启 serve。`ps` 里 watcher 的进程名带的版本号（如 `Artideck watch-comments (2.3.11)`）不一定是实际版本，要用 `lsof -p <pid>` 看它跑的是哪个 `adeck-hook`。
 
